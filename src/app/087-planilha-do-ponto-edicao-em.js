@@ -25,7 +25,8 @@ function aplicaPrevManual(r,pm){
   const dif=r.workedMin-pm,tol=Math.abs(dif)<=10; // CLT art. 58 §1º: até 10 min no dia não contam
   r.late=0;r.early=tol||dif>0?0:-dif;r.extra=tol||dif<0?0:dif;
   if(pm>0&&!r.workedMin&&(r.status===SEM_ESCALA||r.status===OK))r.status=FALTA;
-  else if(pm===0&&r.status===FALTA)r.status=SEM_ESCALA;
+  // previsto 0 num dia de escala sem batida: o dia vira folga (não é "marcação fora da escala", não houve batida)
+  else if(pm===0&&r.status===FALTA){r.status="folga";r.flags=r.flags.filter(f=>f!=="justificar")}
   else if(pm>0&&r.workedMin&&r.status===SEM_ESCALA)r.status=OK;
 }
 FLAG_LABEL.previsto_manual="previsto alterado à mão";

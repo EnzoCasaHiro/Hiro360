@@ -120,3 +120,35 @@ test('12x36 sem batidas: vale o ciclo do cadastro', () => {
   assert.strictEqual(f.escalaDia(ig, '2026-11-01').on, true);
   assert.strictEqual(f.escalaDia(ig, '2026-11-02').on, false);
 });
+
+// aviso "escala errada" da 12x36 nas Pendências: compara as batidas com o CADASTRO (o ponto já segue as batidas)
+function ctxAviso(batidas, esc) {
+  const marcacoes = {}; batidas.forEach((ts, k) => { marcacoes['m' + k] = { uid: 2, ts }; });
+  const c = { S: { marcacoes, config: esc ? { esc_2026: { itens: esc } } : {} }, Date, console,
+    turnosList: () => [{ no: 2, nome: 'Diurno', texto: '07:00-19:00', dias: {} }] };
+  vm.createContext(c);
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
+    linha('079-v39-escalas-folgas-no-mes.js', /const xfoTurno12=.*\n/), linha('009-turnos-integrantes.js', /const marcasOf=.*\n/),
+    trecho('004-ajustes-de-escala-por-dia.js', 'const escalaEx=', '// minutos por semana'),
+    trecho('081-x-ponto-pendencias.js', 'function ppd1236(', '\nfunction ppdBotoes'), 'this.f={ppd1236};'].join('\n'), c);
+  return c.f.ppd1236;
+}
+const D11 = { ini: '2026-10-26', fim: '2026-11-25' };
+const diurnoAviso = plantoes.flatMap(d => [d + 'T06:58:00', d + 'T19:05:00']);
+
+test('aviso 12x36: dias ímpares que se desencontram depois do dia 31 continuam avisando', () => {
+  const e = ctxAviso(diurnoAviso)({ id: 'w', uid: 2, turno: 2, escalaModo: 'impar' }, 2, D11);
+  assert.ok(e && e.errados >= 3, JSON.stringify(e));
+  assert.strictEqual(e.inicio, '2026-10-27');
+});
+
+test('aviso 12x36: ciclo sem "data em que trabalhou" avisa, mesmo com turno sem "12x36" no nome', () => {
+  const e = ctxAviso(diurnoAviso)({ id: 'v', uid: 2, turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1, cicloInicio: '' }, 2, D11);
+  assert.ok(e && e.semData, JSON.stringify(e));
+  assert.strictEqual(e.inicio, '2026-10-27');
+});
+
+test('aviso 12x36: ciclo com a data certa não avisa', () => {
+  const e = ctxAviso(diurnoAviso)({ id: 'v', uid: 2, turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1, cicloInicio: '2026-10-27' }, 2, D11);
+  assert.strictEqual(e, null);
+});

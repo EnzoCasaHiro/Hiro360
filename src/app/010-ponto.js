@@ -178,7 +178,14 @@ function calcular(show){
       const confDias=new Set(rows.filter(r=>r.status===FALTA&&r.flags.includes("falta_confirmada")).map(r=>r.day));
       // "dobrou horário": o dia trabalhado fora da escala é dobra; as horas continuam indo para o banco
       const dobrou=d=>ocs.some(o=>o.tipo==="dobra"&&o.de<=d&&d<=o.ate);
-      const pend=res.pendencies.filter(p=>p.day>=P.start&&p.day<=P.end&&!foraDoContrato(igC,p.day)&&!okDays.has(p.day)&&!(p.kind==="falta"&&confDias.has(p.day))&&!(p.kind==="marcacao_sem_escala"&&(compDias.has(p.day)||dobrou(p.day))));
+      // previsto digitado à mão muda o dia: a pendência segue o dia como ficou (falta que virou folga sai; dia fora
+      // da escala que ganhou previsto não é mais "marcação sem escala"; dia sem escala com previsto e sem batida vira falta)
+      const porDia=new Map(rows.map(r=>[r.day,r])),manual=d=>{const r=porDia.get(d);return r&&r.flags.includes("previsto_manual")?r:null};
+      const pend=res.pendencies.filter(p=>p.day>=P.start&&p.day<=P.end&&!foraDoContrato(igC,p.day)&&!okDays.has(p.day)&&!(p.kind==="falta"&&confDias.has(p.day))&&!(p.kind==="marcacao_sem_escala"&&(compDias.has(p.day)||dobrou(p.day)))
+        &&!(manual(p.day)&&((p.kind==="falta"&&manual(p.day).status!==FALTA)||(p.kind==="marcacao_sem_escala"&&manual(p.day).status!==SEM_ESCALA))));
+      rows.forEach(r=>{if(r.status===FALTA&&r.flags.includes("previsto_manual")&&!r.flags.includes("falta_confirmada")&&!pend.some(p=>p.day===r.day&&p.kind==="falta")){
+        if(!r.flags.includes("justificar"))r.flags.push("justificar");pend.push({day:r.day,kind:"falta",detail:"sem marcações em dia com previsto lançado à mão"})}});
+      pend.sort((a,b)=>a.day.localeCompare(b.day));
       // todos os dias do período aparecem: o dia sem escala e sem batida entra como "Folga" (não muda nenhum total)
       {const lim=P.end<hojeIso()?P.end:addDaysIso(hojeIso(),-1),tem=new Set(rows.map(r=>r.day));
         span.forEach(d=>{if(d>lim||tem.has(d)||foraDoContrato(igC,d))return;

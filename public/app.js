@@ -319,6 +319,24 @@ function pairPunches(punches,schedule,cfg,holidays,until){
     }
     if(best){if(!buckets.has(best.d))buckets.set(best.d,[]);buckets.get(best.d).push(p)}else loose.push(p);
   }
+  // plantão noturno que começa num dia de escala diurna (troca): a entrada da noite fica sozinha no dia escalado e as
+  // batidas da madrugada ficam soltas no dia seguinte. Junta essas batidas soltas no dia em que o plantão começou,
+  // com as mesmas regras do plantão fora da escala (abaixo): saída antes do meio-dia, até 16 h depois, plantão em até 24 h.
+  const virou=new Set();
+  for(const d of[...buckets.keys()].sort()){
+    const ps=buckets.get(d).sort((a,b)=>a.ts-b.ts);if(ps.length%2===0)continue;
+    const ult=ps[ps.length-1];if(ult.ts.getHours()<12)continue;
+    const d2=addDaysIso(isoDate(ult.ts),1),nx=loose.filter(p=>isoDate(p.ts)===d2).sort((a,b)=>a.ts-b.ts);if(!nx.length)continue;
+    const prim=nx[0],gap=minutesBetween(ult.ts,prim.ts);
+    if(prim.ts.getHours()>=12||gap<=0||gap>16*60)continue;
+    const leva=[nx.shift()];
+    while(nx.length>=2){
+      const a=nx[0],b=nx[1],ultimo=leva[leva.length-1];
+      if(minutesBetween(ultimo.ts,a.ts)>180||b.ts.getHours()>=12||minutesBetween(ps[0].ts,b.ts)>24*60)break;
+      leva.push(nx.shift(),nx.shift());
+    }
+    leva.forEach(p=>{ps.push(p);loose.splice(loose.indexOf(p),1)});virou.add(d);
+  }
   const journeys=[],pend=[];
   const absBy=new Map();for(const a of absorbed){if(!absBy.has(a.dupOf))absBy.set(a.dupOf,[]);absBy.get(a.dupOf).push(a.rawId)}
   for(const d of[...schedule.keys()].sort()){
@@ -363,7 +381,8 @@ function pairPunches(punches,schedule,cfg,holidays,until){
       const kind=(pairs.length||nearStart)?"falta_saida":"falta_entrada";
       j.status=PENDENCIA;j.flags.push(kind);
       pend.push({day:d,kind,detail:`marcação ${hm(orphan.ts)} sem par`});
-    }else if(pairs.length)applyDeviations(j,per[0][0],per[per.length-1][1],pairs[0][0].ts,pairs[pairs.length-1][1].ts,cfg);
+    // plantão trocado para a noite: comparar com o horário diurno daria "12h de atraso" e "12h extra"; vale só o saldo (trabalhado − previsto)
+    }else if(pairs.length&&!virou.has(d))applyDeviations(j,per[0][0],per[per.length-1][1],pairs[0][0].ts,pairs[pairs.length-1][1].ts,cfg);
     journeys.push(j);
   }
   const byDay=new Map();for(const p of loose){const d=isoDate(p.ts);if(!byDay.has(d))byDay.set(d,[]);byDay.get(d).push(p)}
@@ -1037,7 +1056,14 @@ function calcular(show){
       const confDias=new Set(rows.filter(r=>r.status===FALTA&&r.flags.includes("falta_confirmada")).map(r=>r.day));
       // "dobrou horário": o dia trabalhado fora da escala é dobra; as horas continuam indo para o banco
       const dobrou=d=>ocs.some(o=>o.tipo==="dobra"&&o.de<=d&&d<=o.ate);
-      const pend=res.pendencies.filter(p=>p.day>=P.start&&p.day<=P.end&&!foraDoContrato(igC,p.day)&&!okDays.has(p.day)&&!(p.kind==="falta"&&confDias.has(p.day))&&!(p.kind==="marcacao_sem_escala"&&(compDias.has(p.day)||dobrou(p.day))));
+      // previsto digitado à mão muda o dia: a pendência segue o dia como ficou (falta que virou folga sai; dia fora
+      // da escala que ganhou previsto não é mais "marcação sem escala"; dia sem escala com previsto e sem batida vira falta)
+      const porDia=new Map(rows.map(r=>[r.day,r])),manual=d=>{const r=porDia.get(d);return r&&r.flags.includes("previsto_manual")?r:null};
+      const pend=res.pendencies.filter(p=>p.day>=P.start&&p.day<=P.end&&!foraDoContrato(igC,p.day)&&!okDays.has(p.day)&&!(p.kind==="falta"&&confDias.has(p.day))&&!(p.kind==="marcacao_sem_escala"&&(compDias.has(p.day)||dobrou(p.day)))
+        &&!(manual(p.day)&&((p.kind==="falta"&&manual(p.day).status!==FALTA)||(p.kind==="marcacao_sem_escala"&&manual(p.day).status!==SEM_ESCALA))));
+      rows.forEach(r=>{if(r.status===FALTA&&r.flags.includes("previsto_manual")&&!r.flags.includes("falta_confirmada")&&!pend.some(p=>p.day===r.day&&p.kind==="falta")){
+        if(!r.flags.includes("justificar"))r.flags.push("justificar");pend.push({day:r.day,kind:"falta",detail:"sem marcações em dia com previsto lançado à mão"})}});
+      pend.sort((a,b)=>a.day.localeCompare(b.day));
       // todos os dias do período aparecem: o dia sem escala e sem batida entra como "Folga" (não muda nenhum total)
       {const lim=P.end<hojeIso()?P.end:addDaysIso(hojeIso(),-1),tem=new Set(rows.map(r=>r.day));
         span.forEach(d=>{if(d>lim||tem.has(d)||foraDoContrato(igC,d))return;
@@ -15671,8 +15697,10 @@ function ppdRecebeArquivo(uid,f,D){
 /* turno 12x36 com a escala em "dias fixos da semana": a grade não alterna e gera faltas e "dia de folga" falsos.
    Pelas batidas, acha os dias em que a pessoa começou plantão (perto da hora de entrada do turno) e sugere o início do ciclo. */
 function ppd1236(ig,uid,D){
-  if(!ig||!ig.id||typeof xfoTurno12!=="function"||!xfoTurno12(ig))return null;
-  const modo=ig.escalaModo||"semana";
+  if(!ig||!ig.id)return null;
+  // 12x36 no cadastro (dias pares/ímpares ou ciclo 1x1), ou turno 12x36 em dias fixos da semana
+  const modo=ig.escalaModo||"semana",e12=typeof eh1236==="function"&&eh1236(ig);
+  if(!(e12||(modo==="semana"&&typeof xfoTurno12==="function"&&xfoTurno12(ig))))return null;
   const t=turnosList().find(x=>String(x.no)===String(ig.turno)),m=/(\d{1,2}):(\d{2})/.exec((t&&t.texto)||"");
   const ent=m?+m[1]*60+ +m[2]:null,cont=[0,0],dias=[[],[]];
   if(ent!=null)for(const x of marcasOf(uid,D.ini,D.fim)){const min=x.ts.getHours()*60+x.ts.getMinutes(),dif=Math.abs(min-ent);
@@ -15683,7 +15711,11 @@ function ppd1236(ig,uid,D){
   // Fora dos dias fixos, só avisa quando os plantões batidos caem em dia que a escala diz que é folga.
   if(modo==="semana")return{inicio,n:cont[par],outros:cont[1-par],modo};
   if(!inicio)return null;
-  const errados=dias[par].filter(d=>{try{return !escalaDia(ig,d).on}catch(e){return false}}).length;
+  // ciclo sem "uma data em que trabalhou": o cadastro marca todos os dias como trabalho
+  if(modo==="ciclo"&&!ig.cicloInicio)return{inicio,n:cont[par],outros:cont[1-par],modo,semData:true};
+  // compara com o CADASTRO: na 12x36 o ponto já segue as batidas (escalaDia), então comparar com ele nunca acharia erro.
+  // Dia com folga ou trabalho lançado à mão não conta.
+  const errados=dias[par].filter(d=>{try{if(ajusteDe(ig.id,d))return false;const g=igNaData(ig,d);return !!g.turno&&!scheduledOn(g,d)}catch(e){return false}}).length;
   return errados>=3?{inicio,n:cont[par],outros:cont[1-par],modo,errados}:null;
 }
 function ppdBotoes(u,p){
@@ -15714,7 +15746,9 @@ function ppdPessoaHtml(D,u,lista){
    <h2 style="margin:8px 0 2px">${esc(u.nome)}</h2>
    <p class="sub" style="margin:0 0 6px">${esc(ig.cargo||"—")} · nº ${esc(u.uid)} no relógio · ${ig.admissao?`admissão ${esc(brDate(String(ig.admissao).slice(0,10))||ig.admissao)} · `:""}${refRotulo(D.ym)}</p>
    ${ig.id&&!ig.admissao?`<div class="callout sand" style="margin:8px 0"><b>Sem data de admissão no cadastro.</b> ${u.admInferida?`Enquanto isso, o ponto, o banco de horas e a folha contam a partir da primeira batida no relógio (${esc(brDate(u.admInferida))}).`:"Como a pessoa ainda não tem nenhuma batida no relógio, nenhum dia está sendo contado."} Preencha a admissão para ficar certo. ${ed?`<button type="button" class="b sm" data-ppdadm="${esc(ig.id)}" style="flex:none;margin-left:6px">Abrir o cadastro</button>`:""}</div>`:""}
-   ${(()=>{const e=ppd1236(ig,u.uid,D);return e?`<div class="callout sand" style="margin:8px 0"><b>Escala errada:</b> o turno é 12x36, mas ${e.modo==="semana"?`a escala está em “dias fixos da semana”: ${esc(escalasTexto(ig,D.ini,D.fim))}`:`a escala cadastrada (${esc(typeof xfoLabel==="function"?xfoLabel(ig):escalasTexto(ig,D.ini,D.fim))}) não bate com os dias em que a pessoa fez plantão: ${e.errados} plantão(ões) caíram em dia que a escala diz que é folga${e.modo==="par"||e.modo==="impar"?" (dias pares/ímpares se desencontram depois de todo dia 31)":""}`}. Por isso aparecem faltas e “bateu ponto em dia de folga” que não existiram. ${e.inicio?`Pelas batidas, os plantões começam em ${brDate(e.inicio)} e seguem dia sim, dia não (${e.n} plantões${e.outros?`, ${e.outros} fora desse padrão`:""}).`:"Não deu para descobrir pelas batidas em que dias são os plantões."} ${ed?(e.inicio?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button type="button" class="b sm" data-ppd1236="${ig.id}" data-ini="${e.inicio}" style="flex:none">Mudar para 12x36 alternado a partir de ${brDate(e.inicio).slice(0,5)}</button><button type="button" class="b sec sm" data-ppdescala="1" style="flex:none">Arrumar em Escalas</button></div>`:`<button type="button" class="b sm" data-ppdescala="1" style="flex:none;margin-top:6px">Arrumar em Escalas</button>`):""}</div>`:""})()}
+   ${(()=>{const e=ppd1236(ig,u.uid,D);return e?`<div class="callout sand" style="margin:8px 0"><b>Escala errada:</b> ${e.modo==="semana"?`o turno é 12x36, mas a escala está em “dias fixos da semana”: ${esc(escalasTexto(ig,D.ini,D.fim))}. Por isso aparecem faltas e “bateu ponto em dia de folga” que não existiram.`
+     :e.semData?`a escala é 12x36, mas o ciclo está sem “uma data em que trabalhou”, então o cadastro marca todos os dias como dia de trabalho. O ponto já segue os plantões batidos, mas a escala do mês, a escala publicada e os dias que ainda não chegaram usam o cadastro.`
+     :`a escala cadastrada (${esc(typeof xfoLabel==="function"?xfoLabel(ig):escalasTexto(ig,D.ini,D.fim))}) não bate com os dias em que a pessoa fez plantão: ${e.errados} plantão(ões) caíram em dia que o cadastro diz que é folga${e.modo==="par"||e.modo==="impar"?" (dias pares/ímpares se desencontram depois de todo dia 31)":""}. O ponto já segue os plantões batidos, mas a escala do mês, a escala publicada e os dias que ainda não chegaram usam o cadastro.`}${e.inicio?`Pelas batidas, os plantões começam em ${brDate(e.inicio)} e seguem dia sim, dia não (${e.n} plantões${e.outros?`, ${e.outros} fora desse padrão`:""}).`:"Não deu para descobrir pelas batidas em que dias são os plantões."} ${ed?(e.inicio?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button type="button" class="b sm" data-ppd1236="${ig.id}" data-ini="${e.inicio}" style="flex:none">Mudar para 12x36 alternado a partir de ${brDate(e.inicio).slice(0,5)}</button><button type="button" class="b sec sm" data-ppdescala="1" style="flex:none">Arrumar em Escalas</button></div>`:`<button type="button" class="b sm" data-ppdescala="1" style="flex:none;margin-top:6px">Arrumar em Escalas</button>`):""}</div>`:""})()}
    ${cadRelogio(ig)?`<div class="callout sand" style="margin:8px 0">Este cadastro foi <b>criado sozinho pelo relógio</b> (só com o nome “${esc(ig.nome||"")}”, sem escala), por isso as batidas aparecem como dia de folga. Se é alguém que já está em Integrantes, junte os dois cadastros. ${ed?`<button type="button" class="b sm" data-ppdjunta="${ig.id}" style="flex:none;margin-top:6px">Juntar com o cadastro da pessoa</button>`:""}</div>`:""}
    ${ppdPasso(1,!pend.length,`Resolver as pendências ${pend.length?`<span style="color:var(--bad)">(${pend.length})</span>`:""}`,
      (pend.length?`<p class="sub" style="margin:0 0 10px">Cada linha diz o que aconteceu e tem o botão que resolve. Resolvida, a linha sai da lista.</p>
@@ -16954,7 +16988,8 @@ function aplicaPrevManual(r,pm){
   const dif=r.workedMin-pm,tol=Math.abs(dif)<=10; // CLT art. 58 §1º: até 10 min no dia não contam
   r.late=0;r.early=tol||dif>0?0:-dif;r.extra=tol||dif<0?0:dif;
   if(pm>0&&!r.workedMin&&(r.status===SEM_ESCALA||r.status===OK))r.status=FALTA;
-  else if(pm===0&&r.status===FALTA)r.status=SEM_ESCALA;
+  // previsto 0 num dia de escala sem batida: o dia vira folga (não é "marcação fora da escala", não houve batida)
+  else if(pm===0&&r.status===FALTA){r.status="folga";r.flags=r.flags.filter(f=>f!=="justificar")}
   else if(pm>0&&r.workedMin&&r.status===SEM_ESCALA)r.status=OK;
 }
 FLAG_LABEL.previsto_manual="previsto alterado à mão";

@@ -256,6 +256,24 @@ function pairPunches(punches,schedule,cfg,holidays,until){
     }
     if(best){if(!buckets.has(best.d))buckets.set(best.d,[]);buckets.get(best.d).push(p)}else loose.push(p);
   }
+  // plantão noturno que começa num dia de escala diurna (troca): a entrada da noite fica sozinha no dia escalado e as
+  // batidas da madrugada ficam soltas no dia seguinte. Junta essas batidas soltas no dia em que o plantão começou,
+  // com as mesmas regras do plantão fora da escala (abaixo): saída antes do meio-dia, até 16 h depois, plantão em até 24 h.
+  const virou=new Set();
+  for(const d of[...buckets.keys()].sort()){
+    const ps=buckets.get(d).sort((a,b)=>a.ts-b.ts);if(ps.length%2===0)continue;
+    const ult=ps[ps.length-1];if(ult.ts.getHours()<12)continue;
+    const d2=addDaysIso(isoDate(ult.ts),1),nx=loose.filter(p=>isoDate(p.ts)===d2).sort((a,b)=>a.ts-b.ts);if(!nx.length)continue;
+    const prim=nx[0],gap=minutesBetween(ult.ts,prim.ts);
+    if(prim.ts.getHours()>=12||gap<=0||gap>16*60)continue;
+    const leva=[nx.shift()];
+    while(nx.length>=2){
+      const a=nx[0],b=nx[1],ultimo=leva[leva.length-1];
+      if(minutesBetween(ultimo.ts,a.ts)>180||b.ts.getHours()>=12||minutesBetween(ps[0].ts,b.ts)>24*60)break;
+      leva.push(nx.shift(),nx.shift());
+    }
+    leva.forEach(p=>{ps.push(p);loose.splice(loose.indexOf(p),1)});virou.add(d);
+  }
   const journeys=[],pend=[];
   const absBy=new Map();for(const a of absorbed){if(!absBy.has(a.dupOf))absBy.set(a.dupOf,[]);absBy.get(a.dupOf).push(a.rawId)}
   for(const d of[...schedule.keys()].sort()){
@@ -300,7 +318,8 @@ function pairPunches(punches,schedule,cfg,holidays,until){
       const kind=(pairs.length||nearStart)?"falta_saida":"falta_entrada";
       j.status=PENDENCIA;j.flags.push(kind);
       pend.push({day:d,kind,detail:`marcação ${hm(orphan.ts)} sem par`});
-    }else if(pairs.length)applyDeviations(j,per[0][0],per[per.length-1][1],pairs[0][0].ts,pairs[pairs.length-1][1].ts,cfg);
+    // plantão trocado para a noite: comparar com o horário diurno daria "12h de atraso" e "12h extra"; vale só o saldo (trabalhado − previsto)
+    }else if(pairs.length&&!virou.has(d))applyDeviations(j,per[0][0],per[per.length-1][1],pairs[0][0].ts,pairs[pairs.length-1][1].ts,cfg);
     journeys.push(j);
   }
   const byDay=new Map();for(const p of loose){const d=isoDate(p.ts);if(!byDay.has(d))byDay.set(d,[]);byDay.get(d).push(p)}

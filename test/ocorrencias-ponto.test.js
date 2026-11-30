@@ -26,6 +26,7 @@ function calcula(S, ini, fim) {
     linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
     'const cfgG=()=>S.config.geral||{};const turnosList=()=>cfgG().turnos;',
     linha('087-planilha-do-ponto-edicao-em.js', /function prevManual.*\n/),
+    trecho('087-planilha-do-ponto-edicao-em.js', 'function aplicaPrevManual(', '\nFLAG_LABEL'),
     trecho('010-ponto.js', 'const POINT=', '/* ponto do período'),
     linha('010-ponto.js', /const foraDoContrato=.*\n/),
     trecho('010-ponto.js', 'function calcular(', '\nconst CLR'),
@@ -151,4 +152,58 @@ test('todos os dias do período aparecem: sábado e domingo sem escala entram co
   assert.strictEqual(u.t.faltas, 2);
   assert.strictEqual(u.t.saldo, -480);
   assert.strictEqual(u.t.expected, 480);
+});
+
+// previsto digitado à mão na planilha do ponto: as pendências seguem o dia como ficou, não o cálculo da escala
+const prev = dias => ({ prevm_ana: { dias } });
+const comPrev = (marcacoes, ocorr, dias) => ({ ...base(marcacoes, ocorr), config: { geral: { turnos: [turno] }, ...prev(dias) } });
+
+test('previsto 0 num dia de escala sem batida: vira folga, sem falta nem pendência', () => {
+  const u = calcula(comPrev({}, {}, { '2026-11-09': 0 }), '2026-11-09', '2026-11-09'); // segunda
+  assert.strictEqual(u.rows[0].status, 'folga');
+  assert.strictEqual(u.t.faltas, 0);
+  assert.strictEqual(u.pendencies.length, 0);
+  assert.strictEqual(u.t.saldo, 0);
+});
+
+test('previsto lançado num dia fora da escala em que a pessoa trabalhou: sai a pendência de "marcação sem escala"', () => {
+  const m = { m1: marca('m1', '2026-11-07T07:00:00'), m2: marca('m2', '2026-11-07T11:00:00') }; // sábado
+  const u = calcula(comPrev(m, {}, { '2026-11-07': 240 }), '2026-11-07', '2026-11-07');
+  assert.strictEqual(u.rows[0].status, 'ok');
+  assert.strictEqual(u.pendencies.length, 0);
+  assert.strictEqual(u.t.saldo, 0);
+});
+
+test('previsto lançado num dia sem escala e sem batida: é falta e aparece nas pendências', () => {
+  const u = calcula(comPrev({}, {}, { '2026-11-08': 240 }), '2026-11-08', '2026-11-08'); // domingo
+  assert.strictEqual(u.t.faltas, 1);
+  assert.strictEqual(u.pendencies.map(p => p.day + ' ' + p.kind).join(), '2026-11-08 falta');
+});
+
+test('previsto lançado num dia sem escala e sem batida, com atestado: sem falta e sem pendência', () => {
+  const ocorr = { o1: { id: 'o1', uid: 'ana', tipo: 'atestado', de: '2026-11-08', ate: '2026-11-08', texto: '' } };
+  const u = calcula(comPrev({}, ocorr, { '2026-11-08': 240 }), '2026-11-08', '2026-11-08');
+  assert.strictEqual(u.t.faltas, 0);
+  assert.strictEqual(u.pendencies.length, 0);
+});
+
+// plantão noturno num dia escalado de dia (troca): entrada 19:00, intervalo 01:00–02:00 e saída 07:00 do dia seguinte
+const diurno12 = { no: 1, nome: 'Diurno', texto: '07:00-19:00' };
+const noturnoTrocado = { n1: marca('n1', '2026-11-13T19:00:00'), n2: marca('n2', '2026-11-14T01:00:00'), n3: marca('n3', '2026-11-14T02:00:00'), n4: marca('n4', '2026-11-14T07:00:00') };
+const baseDiurno = (marcacoes, extraCfg) => ({ integrantes: { ana }, marcacoes: { ...antiga, ...marcacoes }, ocorr: {}, config: { geral: { turnos: [diurno12] }, ...(extraCfg || {}) } });
+
+test('plantão noturno que começa num dia de escala diurna: conta inteiro no dia em que começou', () => {
+  const u = calcula(baseDiurno(noturnoTrocado), '2026-11-13', '2026-11-14'); // sexta escalada, sábado folga
+  const sex = u.rows.find(r => r.day === '2026-11-13'), sab = u.rows.find(r => r.day === '2026-11-14');
+  assert.strictEqual(sex.status, 'ok');
+  assert.strictEqual(sex.workedMin, 11 * 60); // 19:00–01:00 e 02:00–07:00
+  assert.strictEqual(sab.workedMin, 0);
+  assert.strictEqual(u.pendencies.length, 0);
+  assert.strictEqual(sex.late, 0); // não é "atraso de 12h": foi um plantão trocado
+});
+
+test('plantão noturno trocado com previsto de 11h lançado à mão: saldo zero', () => {
+  const u = calcula(baseDiurno(noturnoTrocado, { prevm_ana: { dias: { '2026-11-13': 660 } } }), '2026-11-13', '2026-11-14');
+  assert.strictEqual(u.rows.find(r => r.day === '2026-11-13').saldo, 0);
+  assert.strictEqual(u.t.saldo, 0);
 });
