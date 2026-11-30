@@ -1,6 +1,6 @@
 'use strict';
 /* Escala mostrada na folha de ponto (rode com: npm test) — dados inventados
-   quando o previsto foi lançado à mão no ponto, a folha mostra a escala que valeu de fato, não a do turno do cadastro */
+   a folha mostra a escala do cadastro, mesmo com previsto lançado à mão no ponto */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -12,7 +12,7 @@ function ctx(nomes) {
   const c = { escalasTexto: () => 'DO CADASTRO', escalaMinSemana: () => 54 * 60, igNaData: g => g, escalasPeriodo: () => (nomes || ['Semanal']).map(nome => ({ nome })) };
   vm.createContext(c);
   vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('009-turnos-integrantes.js', 'const WD_FULL', 'function shiftSummary'),
-    trecho('004-ajustes-de-escala-por-dia.js', '// escala que de fato valeu', 'function escalasTexto('), 'this.f={escalaDaFolha};'].join('\n'), c);
+    trecho('004-ajustes-de-escala-por-dia.js', '// texto da escala para a folha', 'function escalasTexto('), 'this.f={escalaDaFolha};'].join('\n'), c);
   return c.f.escalaDaFolha;
 }
 // 26/10 (segunda) a 25/11: seg a sáb com 7h20 lançadas à mão, um domingo trabalhado
@@ -27,10 +27,13 @@ function linhas(flag) {
 }
 const R = { start: '2026-10-26', end: '2026-11-25' };
 
-test('previsto lançado à mão: a folha mostra 44h (seg a sáb), não as horas do turno do cadastro', () => {
-  const e = ctx()({ ig: { id: 'a' }, rows: linhas(true) }, R);
-  assert.strictEqual(e.min, 44 * 60);
-  assert.match(e.texto, /^44h semanais \(Seg, Ter, Qua, Qui, Sex, Sáb\)/);
+// a escala da folha é a do cadastro (o contrato): previsto digitado num dia de troca ou dobra (ex.: dois domingos)
+// não pode virar "53h semanais (Seg a Dom)". Se o cadastro está errado, corrige-se o turno.
+test('previsto lançado à mão, com domingos trabalhados: a folha mostra a escala do cadastro', () => {
+  const rows = linhas(true).map(r => r.day === '2026-11-01' || r.day === '2026-11-15' ? { ...r, expectedMin: 480 } : r);
+  const e = ctx()({ ig: { id: 'a' }, rows }, R);
+  assert.strictEqual(e.texto, 'DO CADASTRO');
+  assert.strictEqual(e.min, 54 * 60);
 });
 
 test('12x36 no cadastro: previsto lançado à mão não vira "44h semanais"', () => {
@@ -43,11 +46,6 @@ test('ciclo 6x1 no cadastro: previsto lançado à mão também não vira escala 
   assert.strictEqual(e.texto, 'DO CADASTRO');
 });
 
-test('texto da escala pelo previsto lançado é curto (cabe no cabeçalho da folha)', () => {
-  const e = ctx()({ ig: { id: 'a' }, rows: linhas(true) }, R);
-  assert.ok(e.texto.length <= 62, e.texto);
-});
-
 test('sem previsto lançado à mão: continua a escala do cadastro', () => {
   const e = ctx()({ ig: { id: 'a' }, rows: linhas(false) }, R);
   assert.strictEqual(e.texto, 'DO CADASTRO');
@@ -58,7 +56,7 @@ test('sem previsto lançado à mão: continua a escala do cadastro', () => {
 function ctxPeriodo() {
   const c = { igNaData: (g, d) => d <= '2026-10-20' ? { nome: 'ANTIGA' } : { nome: 'ATUAL' }, escalaNome: g => g.nome, brDate: s => s.split('-').reverse().join('/') };
   vm.createContext(c);
-  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('004-ajustes-de-escala-por-dia.js', '// trechos do período', '// escala que de fato valeu'),
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('004-ajustes-de-escala-por-dia.js', '// trechos do período', '// texto da escala para a folha'),
     trecho('004-ajustes-de-escala-por-dia.js', 'function escalasTexto(', '\n}\n') + '\n}', 'this.f={escalasPeriodo,escalasTexto};'].join('\n'), c);
   return c.f;
 }
