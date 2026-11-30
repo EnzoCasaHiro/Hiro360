@@ -168,9 +168,12 @@ const escalaHorasTxt=min=>String(Math.round(min/6)/10).replace(".",",")+"h seman
 // texto da escala para a folha de ponto e o cartão: o cadastro, ou o que valeu de fato quando o previsto foi lançado à mão
 function escalaDaFolha(u,R){
   const ig=(u&&u.ig)||{};if(!ig.id)return{texto:"—",min:0};
-  const mexido=(u.rows||[]).some(r=>(r.flags||[]).some(f=>f==="previsto_manual"||f==="escala_lancada"));
+  // 12x36 e ciclos (6x1...) mudam de dia da semana: contar "dias da semana trabalhados" dá uma escala semanal falsa.
+  // A conta pelo previsto só vale para quem tem dias fixos da semana no cadastro.
+  const ciclo=escalasPeriodo(ig,R.start,R.end).some(x=>x.nome==="12x36"||/^Ciclo /.test(x.nome));
+  const mexido=!ciclo&&(u.rows||[]).some(r=>(r.flags||[]).some(f=>f==="previsto_manual"||f==="escala_lancada"));
   const real=mexido?escalaSemanaReal(u.rows):null;
-  if(real)return{texto:escalaHorasTxt(real.min)+" ("+real.dias.map(w=>WD_FULL[w].slice(0,3)).join(", ")+") - pelo previsto lançado no ponto",min:real.min};
+  if(real)return{texto:escalaHorasTxt(real.min)+" ("+real.dias.map(w=>WD_FULL[w].slice(0,3)).join(", ")+") · previsto à mão",min:real.min};
   return{texto:escalasTexto(ig,R.start,R.end),min:escalaMinSemana(igNaData(ig,R.end))};
 }
 function escalasTexto(ig,de,ate){
@@ -855,7 +858,13 @@ function importMarcas(punches){
 }
 
 /* ================= PONTO ================= */
-const POINT={punches:[],file:"",div:[],start:"",end:"",hol:"",dup:3,keep:"first",wb:240,wa:240,brk:true,result:null,err:""};
+const POINT={punches:[],file:"",div:[],start:"",end:"",result:null,err:""};
+// regras do cálculo: ficam salvas (config/x_m_ponto) e valem igual em todas as telas e computadores — ponto, folha e banco de horas
+const PONTO_OPC_PADRAO={dup:3,keep:"first",wb:240,wa:240,brk:true};
+function pontoOpc(){
+  const o={...PONTO_OPC_PADRAO,...((typeof xmcfg==="function"&&xmcfg("ponto").opc)||{})},n=(v,min,max,d)=>Number.isFinite(+v)?Math.min(max,Math.max(min,Math.round(+v))):d;
+  return{dup:n(o.dup,0,60,3),keep:o.keep==="last"?"last":"first",wb:n(o.wb,0,720,240),wa:n(o.wa,0,720,240),brk:o.brk!==false};
+}
 /* ponto do período: período de referência de 26 a 25; as datas só mudam à mão em "Regras do cálculo" */
 function pontoSyncRef(){const P=POINT;if(P.custom)return;const ym=pontoRef(),f=fimCalc(ym);P.start=refIni(ym);P.end=f<refIni(ym)?refIni(ym):f}
 const PEND_TIPO={falta:"Faltou sem justificativa",falta_pontual:"Esqueceu de bater o ponto",falta_entrada:"Falta a batida de entrada",falta_saida:"Falta a batida de saída",marcacao_sem_escala:"Bateu ponto em dia de folga"};
@@ -894,11 +903,12 @@ function pgPonto(){
   <details class="card" style="margin-bottom:16px"><summary style="cursor:pointer;font-weight:700">Regras do cálculo e datas à mão (avançado)</summary>
    <p class="sub" style="margin:8px 0">Só mude se souber o que está fazendo. As datas à mão servem para conferir um trecho; para a folha e o banco de horas, use o período de 26 a 25.</p>
    <div class="row"><div><label>De</label><input type="date" id="start" value="${P.start}"></div><div><label>Até</label><input type="date" id="end" value="${P.end}"></div>
-    <div style="flex:2"><label>Feriados a mais (AAAA-MM-DD, separados por vírgula)</label><input id="hol" value="${esc(P.hol)}" placeholder="2026-09-07"></div></div>
-   <div class="row"><div><label>Batidas repetidas até (min)</label><input type="number" id="dup" value="${P.dup}"></div>
-    <div><label>Na batida repetida, vale a</label><select id="keep"><option value="first" ${P.keep==="first"?"selected":""}>primeira</option><option value="last" ${P.keep==="last"?"selected":""}>última</option></select></div>
-    <div><label>Aceitar batida antes do turno (min)</label><input type="number" id="wb" value="${P.wb}"></div><div><label>Aceitar batida depois do turno (min)</label><input type="number" id="wa" value="${P.wa}"></div></div>
-   <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="brk" ${P.brk?"checked":""}> Descontar o intervalo já previsto no turno</label></details>
+    <div style="flex:2" class="sub">Feriados: ficam no calendário, em Escalas e turnos → Turnos e feriados (valem para todos e para a folha).</div></div>
+   ${(()=>{const O=pontoOpc(),dis=podeEd("ponto")?"":"disabled";return `<p class="sub" style="margin:10px 0 4px">As regras abaixo ficam <b>salvas para todos</b>: valem no ponto, na folha de ponto e no banco de horas, em qualquer computador.</p>
+   <div class="row"><div><label>Batidas repetidas até (min)</label><input type="number" id="dup" min="0" max="60" value="${O.dup}" ${dis}></div>
+    <div><label>Na batida repetida, vale a</label><select id="keep" ${dis}><option value="first" ${O.keep==="first"?"selected":""}>primeira</option><option value="last" ${O.keep==="last"?"selected":""}>última</option></select></div>
+    <div><label>Aceitar batida antes do turno (min)</label><input type="number" id="wb" min="0" max="720" value="${O.wb}" ${dis}></div><div><label>Aceitar batida depois do turno (min)</label><input type="number" id="wa" min="0" max="720" value="${O.wa}" ${dis}></div></div>
+   <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="brk" ${O.brk?"checked":""} ${dis}> Descontar o intervalo já previsto no turno</label>`})()}</details>
   <div id="out">${R?renderResult(R):`<div class="empty">${Object.keys(S.marcacoes).length?`Clique em "Calcular o período".`:"Importe o arquivo do relógio e clique em \"Calcular o período\"."}<br>Os turnos de cada integrante ficam em Escalas e turnos.</div>`}</div>
   </div>`;
 }
@@ -913,8 +923,10 @@ function bindPonto(){
   drop.ondragover=e=>{e.preventDefault();drop.classList.add("on")};drop.ondragleave=()=>drop.classList.remove("on");
   drop.ondrop=e=>{e.preventDefault();drop.classList.remove("on");if(e.dataTransfer.files[0])loadLog(e.dataTransfer.files[0])};
   fi.onchange=()=>fi.files[0]&&loadLog(fi.files[0]);
-  const sync=()=>{P.hol=$("hol").value;P.dup=+$("dup").value;P.keep=$("keep").value;P.wb=+$("wb").value;P.wa=+$("wa").value;P.brk=$("brk").checked};
-  ["hol","dup","keep","wb","wa","brk"].forEach(k=>$(k).onchange=sync);
+  // regras salvas para todos: o banco de horas e as folhas passam a usar o novo valor
+  const sync=()=>{if(!podeEd("ponto"))return;xmsave("ponto",{opc:{dup:+$("dup").value,keep:$("keep").value,wb:+$("wb").value,wa:+$("wa").value,brk:$("brk").checked}});
+    BHCACHE.clear();toast("Regra do cálculo salva para todos.");if(P.result)calcular(true)};
+  ["dup","keep","wb","wa","brk"].forEach(k=>$(k).onchange=sync);
   // datas à mão: saem do período de 26 a 25 até clicar em "Voltar"
   ["start","end"].forEach(k=>$(k).onchange=()=>{P.custom=true;P.start=$("start").value;P.end=$("end").value;P.result=null;go("ponto",true)});
   const cx=$("pcustx");if(cx)cx.onclick=()=>{P.custom=false;P.result=null;go("ponto",true)};
@@ -954,8 +966,8 @@ function calcular(show){
     if(!P.punches.length&&!Object.keys(S.marcacoes).length)throw new Error("Carregue o arquivo do relógio primeiro.");
     if(!P.start||!P.end)throw new Error("Defina o período (de/até).");
     if(P.start>P.end)throw new Error("A data 'De' precisa ser antes de 'Até'.");
-    const shifts=buildShifts(),holidays=new Set([...holidaySet(P.start,P.end),...P.hol.split(",").map(s=>s.trim()).filter(Boolean)]);
-    const cfg={dupWindowMin:P.dup,dupKeep:P.keep,windowBeforeMin:P.wb,windowAfterMin:P.wa,tolPerPunchMin:5,tolDailyMin:10,deductPresetBreak:P.brk};
+    const shifts=buildShifts(),holidays=new Set(holidaySet(P.start,P.end)),O=pontoOpc();
+    const cfg={dupWindowMin:O.dup,dupKeep:O.keep,windowBeforeMin:O.wb,windowAfterMin:O.wa,tolPerPunchMin:5,tolDailyMin:10,deductPresetBreak:O.brk};
     const span=[];for(let d=P.start;d<=P.end;d=addDaysIso(d,1))span.push(d);
     const uids=new Set([...P.punches.map(p=>p.userId),...Object.values(S.marcacoes).map(m=>+m.uid)]);
     Object.values(S.integrantes).forEach(i=>{if(i.uid!=null&&i.turno)uids.add(+i.uid)});
@@ -1412,7 +1424,7 @@ function modoFields(i){
   const modo=i.escalaModo||"semana";
   if(modo==="ciclo"){
     const dm=WD[pyWeekday(i.cicloInicio||isoDate(new Date()))];
-    return `<div class="cicline">Trabalha <span class="stepwrap"><input type="number" min="1" data-e="cicloTrab" value="${i.cicloTrab||1}" title="Dias trabalhados seguidos"></span> dia(s), depois folga <span class="stepwrap"><input type="number" min="0" data-e="cicloFolga" value="${i.cicloFolga??1}" title="Dias de folga seguidos"></span> dia(s).</div>
+    return `<div class="cicline">Trabalha <input type="number" min="1" data-e="cicloTrab" value="${i.cicloTrab||1}" title="Dias trabalhados seguidos"> dia(s), depois folga <input type="number" min="0" data-e="cicloFolga" value="${i.cicloFolga??1}" title="Dias de folga seguidos"> dia(s).</div>
      <div class="cicline" style="margin-top:6px">Uma data em que trabalhou: <input type="date" data-e="cicloInicio" value="${i.cicloInicio||""}"> <button type="button" class="b sec sm" data-preset1212="${i.id}">12×36</button> <button type="button" class="b sec sm" data-preset61="${i.id}">6×1</button></div>
      <div class="sub" style="margin-top:6px">${i.cicloInicio?`Ex.: ${brDate(i.cicloInicio)} (${dm}) foi dia trabalhado.`:"Escolha qualquer data marcada como dia trabalhado para calibrar o ciclo."}${eh1236(i)?" Na 12x36 o ponto segue os plantões batidos no relógio (dia sim, dia não); esta data só vale quando não há batidas.":""}</div>`;
   }
@@ -2100,7 +2112,8 @@ function folhaDados(u,R){
     return{day:r.day,dia:WD3[pyWeekday(r.day)],fds:pyWeekday(r.day)>=5,pares:xlParesDia(r),ajuste:xlAjuste(r),worked:r.workedMin||0,expected:r.expectedMin||0,saldo:r.saldo||0,status:r.status,obs,etq,texto:folhaObsCurta(obs,etq)}});
   return{rows,fb:folhaBanco(u,R),temMarcacao:folhaTemMarcacao(u),
     t:{worked:u.t.worked||0,expected:u.t.expected||0,saldo:u.t.saldo||0,mais:u.t.mais||0,menos:u.t.menos||0,
-       apurados:u.rows.filter(x=>x.status!=="folga").length,comPonto:u.rows.filter(x=>x.workedMin>0).length,faltas:u.t.faltas||0,atestados:u.t.atestados||0}};
+       // dias na escala = dias com horas previstas; dias com registro = dias com batida de verdade (atestado e esquecimento não contam)
+       apurados:rows.filter(x=>x.expected>0).length,comPonto:rows.filter(x=>x.pares.some(p=>p&&(p[0]||p[1]))).length,faltas:u.t.faltas||0,atestados:u.t.atestados||0}};
 }
 // folha de ponto de uma pessoa: fórmulas visíveis, pronta para editar no Excel ou no Google Planilhas; mesclagem só fora da tabela de dias
 function buildPersonSheet(wb,e,ig,u,maxP){
@@ -2136,7 +2149,7 @@ function buildPersonSheet(wb,e,ig,u,maxP){
   // resumo: rótulo na coluna A, número na coluna "Previsto"
   r=tr+2;xcBloco(ws,r,nC,"Resumo do período");r++;
   const linhaFundo=(rw,fundo,font)=>{for(let c=1;c<=nC;c++)xcCel(ws.getCell(rw,c),fundo,font)};
-  [["Dias apurados",`COUNT(${faixa(1)})-COUNTIF(${faixa(oC)},"Folga*")`,D.t.apurados],["Dias com registro de ponto",`COUNTIF(${faixa(wC)},">0")`,D.t.comPonto],
+  [["Dias na escala (com horas previstas)",`COUNTIF(${faixa(pC)},">0")`,D.t.apurados],["Dias com registro de ponto (batidas)",`SUMPRODUCT(--(((${faixa(3)}<>"")+(${faixa(4)}<>""))>0))`,D.t.comPonto],
    ["Faltas",`COUNTIFS(${faixa(oC)},"Falta*",${faixa(wC)},0)`,D.t.faltas],["Atestados",`COUNTIF(${faixa(oC)},"Atestado*")`,D.t.atestados]].forEach(([k,f,v])=>{
     linhaFundo(r);ws.getCell(r,1).value=k;const c=ws.getCell(r,pC);c.value={formula:f,result:v};c.font=xcFonte({bold:true});c.alignment={horizontal:"right",vertical:"middle"};ws.getRow(r).height=19;r++});
   // banco de horas: minutos na coluna "Saldo", em horas na "Observação"
@@ -2197,7 +2210,7 @@ function buildWorkbook(opt){
     const maxP=xlMaxPares(R.users.flatMap(u=>u.rows));
     if(abas.jornadas)buildJornadasSheet(wb,R,maxP);
     if(abas.jornadas&&R.users.some(u=>(u.t.nightReal||0)>0))buildNoturnoSheet(wb,R);
-    if(abas.individual)R.users.forEach(u=>buildPersonSheet(wb,e,u.ig||{},u,maxP));
+    if(abas.individual)R.users.filter(folhaTemMarcacao).forEach(u=>buildPersonSheet(wb,e,u.ig||{},u,maxP));
   }
   if(!wb.worksheets.length)throw new Error("Com essas escolhas não há nenhuma aba para gerar (jornadas e folha individual precisam do ponto calculado).");
   return wb;
@@ -4583,7 +4596,7 @@ async function gerarPdfContador(opt){
   const e=empresa(),R=POINT.result,specs=[];
   if(abas.integrantes)specs.push(specIntegrantes(sel));
   if(R&&abas.jornadas)specs.push(specResumoPonto(sel),specJornadas(sel));
-  if(R&&abas.individual)R.users.filter(u=>!sel||sel.has(String(u.uid))).forEach(u=>specs.push(specFolhaIndividual(u,R)));
+  if(R&&abas.individual)R.users.filter(u=>(!sel||sel.has(String(u.uid)))&&folhaTemMarcacao(u)).forEach(u=>specs.push(specFolhaIndividual(u,R)));
   if(abas.jornadas){const oc=specOcorr({todas:true,sel});if(oc.rows.length)specs.push(oc)}
   if(!specs.length&&!abas.capa)throw new Error("Com essas escolhas não há nada para gerar (jornadas e folha individual precisam do ponto calculado).");
   return relPdf(specs,{capa:abas.capa?{titulo:"Relatório de integrantes e apuração de ponto",linhas:[["Razão social",e.razao],["CNPJ",e.cnpj||"—"],["Endereço",e.endereco],["Telefone / E-mail",`${e.telefone}  ·  ${e.email}`],["Período apurado",R?`${brDate(R.start)} a ${brDate(R.end)}`:"Ponto ainda não calculado"],["Emitido em",new Date().toLocaleString("pt-BR")]]}:null});
@@ -4591,6 +4604,7 @@ async function gerarPdfContador(opt){
 async function exportXlsx(){
   try{
     const R=POINT.result,inc=integList().filter(i=>miss(i).length).length;
+    if(R&&!await folhaConfirmaPend(R.users))return;
     const ok=await saveFile(`contador-casa-hiro${R?"-"+R.start.slice(0,7):""}.xlsx`,await gerarXlsxContador());
     if(ok&&inc)toast(`${inc} integrante(s) com dados incompletos na planilha.`,true);
   }catch(e){console.error(e);toast("Não foi possível gerar o XLSX: "+(e&&e.message?e.message:e),true)}
@@ -4598,6 +4612,7 @@ async function exportXlsx(){
 async function exportPdfContador(){
   try{
     const R=POINT.result,inc=integList().filter(i=>miss(i).length).length;
+    if(R&&!await folhaConfirmaPend(R.users))return;
     const ok=await saveFile(`contador-casa-hiro${R?"-"+R.start.slice(0,7):""}.pdf`,await gerarPdfContador());
     if(ok&&inc)toast(`${inc} integrante(s) com dados incompletos no relatório.`,true);
   }catch(e){console.error(e);toast("Não foi possível gerar o PDF: "+(e&&e.message?e.message:e),true)}
@@ -5726,6 +5741,7 @@ async function folhasBaixar(){
   if(!R&&fm.length===1&&fm[0]==="fpdf")return toast("Calcule o ponto na aba Ponto primeiro — a folha de ponto em PDF depende dele.",true);
   if(!R&&!A.capa&&!A.integrantes)return toast("Calcule o ponto na aba Ponto primeiro — jornadas e folha individual dependem dele.",true);
   const per=R?refYm(R.end):"sem-periodo";
+  if(R){const us=new Set(sel.map(chaveFolha));if(!await folhaConfirmaPend(R.users.filter(u=>us.has(String(u.uid)))))return}
   toast("Gerando as folhas…");
   try{
     const arq=[],semPdf=new Set(),gerar=async(uids,rot,umaPessoa)=>{
@@ -5735,9 +5751,12 @@ async function folhasBaixar(){
         if(com.length)arq.push({nome:umaPessoa?fpdfNomeArq(nomeInteg(com[0].ig||{})||com[0].nome,per):`folhas-de-ponto_${rot}_${per}.pdf`,blob:await folhaPdfGerar(com,R)})}
       if(fm.includes("csv")&&R&&(A.jornadas||A.individual))arq.push({nome:`folha-ponto_${rot}_${per}.csv`,blob:relCsv(specJornadas(uids))});
     };
-    if(FOLHA.modo==="pessoa"){const usados=new Set();for(const x of sel){let r=safe(x.nome),n=1;while(usados.has(r))r=safe(x.nome)+"_"+(++n);usados.add(r);await gerar([chaveFolha(x)],r,true)}}
+    // um arquivo por pessoa: quem não tem batida no período fica sem folha (em nenhum formato)
+    if(FOLHA.modo==="pessoa"){const usados=new Set(),porUid=new Map(R?R.users.map(u=>[String(u.uid),u]):[]);
+      for(const x of sel){const u=porUid.get(chaveFolha(x));if(R&&(!u||!folhaTemMarcacao(u))){semPdf.add(x.nome);continue}
+        let r=fpdfSlug(x.nome),n=1;while(usados.has(r))r=fpdfSlug(x.nome)+"_"+(++n);usados.add(r);await gerar([chaveFolha(x)],r,true)}}
     else await gerar(sel.map(chaveFolha),rotuloFolha(sel));
-    if(semPdf.size)toast(`Sem marcações de ponto neste período (sem folha em PDF): ${[...semPdf].join(", ")}.`,true);
+    if(semPdf.size)toast(`Sem marcações de ponto neste período (sem folha): ${[...semPdf].join(", ")}.`,true);
     if(!arq.length)return toast("Nada para gerar com essas escolhas.",true);
     const registra=ok=>{if(ok&&typeof audit==="function")audit("relatorio",`Folhas de ponto (${fm.join("/")}): ${sel.length} integrante(s) · ${per}`)};
     if(arq.length===1){registra(await saveFile(arq[0].nome,arq[0].blob));return}
@@ -5793,14 +5812,16 @@ async function folhaMesesBaixar(){
       const ini=refIni(m),fim=fimCalc(m);if(fim<ini){sem.push(m);continue}
       const r=calcSilencioso(ini,fim);
       if(!r||r.erro)throw new Error(`${fmmRot(m)}: ${(r&&r.erro)||"não foi possível calcular"}`);
-      const u=r.users.find(x=>x.ig&&x.ig.id===ig.id);if(!u){sem.push(m);continue}
+      // mês sem nenhuma batida: sem folha (igual aos outros botões de folha)
+      const u=r.users.find(x=>x.ig&&x.ig.id===ig.id);if(!u||!folhaTemMarcacao(u)){sem.push(m);continue}
       pares.push([u,{users:r.users,start:ini,end:fim}]);
       const sp=specFolhaIndividual(u,{users:r.users,start:ini,end:fim});sp.titulo=`Folha de ponto ${fmmRot(m)} — ${u.nome}`;specs.push(sp);
     }
     if(!specs.length)return toast(`Não há ponto de ${nomeInteg(ig)} entre ${fmmRot(de)} e ${fmmRot(ate)}.`,true);
+    if(!await folhaConfirmaPend(pares.map(([u])=>u)))return;
     const blob=FMM.fmt==="xlsx"?await relXlsx(specs):await folhaPdfGerarPares(pares);
-    const ok=await saveFile(`folha-ponto_${safe(nomeInteg(ig))}_${de}_a_${ate}.${FMM.fmt}`,blob);
-    if(ok&&sem.length)toast(`Sem ponto (fora do contrato ou mês ainda não começou): ${sem.map(fmmRot).join(", ")}.`,true);
+    const ok=await saveFile(`folha-ponto_${fpdfSlug(nomeInteg(ig))}_${de}_a_${ate}.${FMM.fmt}`,blob);
+    if(ok&&sem.length)toast(`Sem folha (sem batidas, fora do contrato ou mês ainda não começou): ${sem.map(fmmRot).join(", ")}.`,true);
   }catch(e){console.error(e);toast("Não foi possível gerar a folha: "+(e&&e.message?e.message:e),true)}
 }
 
@@ -6634,10 +6655,23 @@ const primeiraMarca=()=>{const l=Object.values(S.marcacoes).filter(m=>!m.removid
 const bhCfg=()=>({limiteH:40,inicio:primeiraMarca(),...(xcfg("gp").bh||{})});
 // zeragem do banco de todos: vale para os meses a partir do mês da data; antes disso, o histórico fica como era
 const bhZera=(c,ym)=>c.zera&&ym>=refYm(c.zera)?c.zera:"";
+// saldos guardados quando o mês foi fechado ({id do integrante: {s,mais,menos,trab,esp}}); null se o mês está aberto ou é o da zeragem
+function bhCongelado(m,z){const f=fechDoc(m);return f&&f.fechado&&f.saldos&&!(z&&refYm(z)===m)?f.saldos:null}
+// saldo de cada pessoa no mês, para guardar no fechamento
+function bhSaldosDoMes(m){
+  if(fimCalc(m)<refIni(m))return{};
+  BHCACHE.clear();const r=calcSilencioso(refIni(m),fimCalc(m));if(!r||r.erro)return null;
+  const o={};r.users.forEach(u=>{if(u.ig&&u.ig.id)o[u.ig.id]={s:u.t.saldo||0,mais:u.t.mais||0,menos:u.t.menos||0,trab:u.t.worked||0,esp:u.t.expected||0}});return o;
+}
 function bhSaldos(ym){
   const c=bhCfg(),z=bhZera(c,ym),ini=z&&refYm(z)>c.inicio?refYm(z):c.inicio,meses=mesesEntre(ini<=ym?ini:ym,ym),por=new Map(),erros=[];
   meses.forEach(m=>{
     if(fimCalc(m)<refIni(m))return;
+    // mês fechado: vale o saldo guardado no fechamento (mudar cadastro, turno ou feriado depois não mexe nele).
+    // No mês da zeragem precisa dos dias, então refaz a conta.
+    const fz=bhCongelado(m,z);
+    if(fz){Object.entries(fz).forEach(([id,v])=>{const ig=S.integrantes[id];if(!ig)return;const x=por.get(id)||{ig,mes:0,mais:0,menos:0,trab:0,esp:0,ant:0,lanc:0,acum:0,zerado:0};
+      x.acum+=v.s||0;if(m===ym){x.mes=v.s||0;x.mais=v.mais||0;x.menos=v.menos||0;x.trab=v.trab||0;x.esp=v.esp||0}else x.ant+=v.s||0;por.set(id,x)});return}
     const r=calcSilencioso(refIni(m),fimCalc(m));
     if(!r||r.erro){erros.push(r&&r.erro);return}
     r.users.forEach(u=>{if(!u.ig||!u.ig.id)return;const x=por.get(u.ig.id)||{ig:u.ig,mes:0,mais:0,menos:0,trab:0,esp:0,ant:0,lanc:0,acum:0,zerado:0};
@@ -6658,7 +6692,7 @@ function folhaBanco(u,R){
   const ym=refYm(R.end),c=bhCfg(),x=u.ig&&u.ig.id?bhSaldosMemo(ym).por.get(u.ig.id):null;
   const ant=x?x.ant:0,lanc=x?x.lanc:0,saldo=u.t.saldo||0,fim=ant+saldo+lanc,mm=ym.slice(5)+"/"+ym.slice(0,4);
   const pend=u.rows.filter(r=>r.status===PENDENCIA).length,mesCheio=R.start===refIni(ym)&&R.end<=refFim(ym);
-  const notas=["Horas a mais e a menos já descontam a tolerância de até 5 min por marcação e 10 min por dia (CLT art. 58 §1º). Atestados e justificativas contam como cumpridos."];
+  const notas=["Horas a mais e a menos já descontam a tolerância de até 5 min por marcação e 10 min por dia (CLT art. 58 §1º). Atestado, falta justificada e esquecimento de ponto contam as horas previstas do dia como cumpridas; atestado num dia em que a pessoa bateu ponto não abona as horas que faltaram."];
   if(pend)notas.push(`${pend} dia(s) com marcação faltando ficaram fora do banco até serem resolvidos.`);
   if(!mesCheio)notas.push(`O período desta folha não é o período de referência inteiro (${refRotulo(ym)}): o banco anterior vai até ${brDate(addDaysIso(refIni(ym),-1))}.`);
   if(ym<c.inicio)notas.push("Este mês é anterior ao início do controle do banco de horas.");
@@ -6733,7 +6767,10 @@ function bindFech(){
   document.querySelectorAll("[data-ffecha]").forEach(b=>b.onclick=async()=>{
     const m=b.dataset.ffecha,p=+b.dataset.fp;
     if(!await askConfirm(p?`Ainda há ${p} pendência(s) de ponto em ${m.slice(5)}/${m.slice(0,4)}. Fechar mesmo assim?`:`Fechar o ponto de ${m.slice(5)}/${m.slice(0,4)}?`,"Fechar o mês"))return;
-    put("config","fech_"+m.replace("-",""),{fechado:true,em:new Date().toISOString(),por:ACC.uid||"",nome:(ACC.me&&ACC.me.name)||"",pend:p,hist:[...((fechDoc(m)||{}).hist||[]),{acao:"fechou",em:new Date().toISOString(),por:ACC.uid||""}]});
+    // guarda o saldo de cada pessoa: o banco de horas dos meses seguintes passa a usar esse número
+    const saldos=bhSaldosDoMes(m);
+    if(!saldos)return toast("Não deu para calcular o ponto deste mês, então ele não foi fechado. Confira a aba Ponto e tente de novo.",true);
+    put("config","fech_"+m.replace("-",""),{saldos,fechado:true,em:new Date().toISOString(),por:ACC.uid||"",nome:(ACC.me&&ACC.me.name)||"",pend:p,hist:[...((fechDoc(m)||{}).hist||[]),{acao:"fechou",em:new Date().toISOString(),por:ACC.uid||""}]});
     audit("fecha","fechou ponto "+m);toast("Mês fechado.");go("gp",true);
   });
   document.querySelectorAll("[data-freab]").forEach(b=>b.onclick=()=>{
@@ -15581,8 +15618,10 @@ function ppdCalcula(ini,fim){
 }
 // gera com o resultado R no lugar do POINT.result (as funções da folha leem dali) e devolve o que gerar
 function ppdComResultado(R,fn){const sv=POINT.result;POINT.result=R;try{return fn()}finally{POINT.result=sv}}
-const ppdArqNome=(u,ym,ext)=>`folha-ponto_${safe(u.nome)}_${ym}.${ext}`;
+const ppdArqNome=(u,ym,ext)=>`folha-ponto_${fpdfSlug(u.nome)}_${ym}.${ext}`;
 async function ppdBaixaExcel(u,D){
+  if(!folhaTemMarcacao(u))return toast("Sem marcações de ponto neste período: não há folha para baixar.",true);
+  if(!await folhaConfirmaPend([u]))return;
   try{
     if(typeof ExcelJS==="undefined")throw new Error("a biblioteca de planilha não carregou. Recarregue a página.");
     const R=ppdCalcula(D.ini,D.fim);
@@ -15599,14 +15638,16 @@ async function ppdMarcaEnviada(uid,info){
   BHCACHE.clear();
   const D=ppdDados(),u=D.U.find(x=>+x.uid===+uid);if(!u)return toast("Integrante não encontrado neste período.",true);
   const ig=u.ig||integByUid(u.uid)||{},ant=ppdEnvio(D.ym,u.uid);
-  const reg={em:new Date().toISOString(),por:(typeof f4Quem==="function"&&f4Quem())||"",mud:info.mud||0,arq:info.arq||"",de:D.ini,ate:D.fim,pend:u.pendencies.length,docId:null};
-  // guarda a folha final (PDF) no prontuário do integrante
+  const agora=new Date(),reg={em:agora.toISOString(),por:(typeof f4Quem==="function"&&f4Quem())||"",mud:info.mud||0,arq:info.arq||"",de:D.ini,ate:D.fim,pend:u.pendencies.length,docId:null,
+    // reenvio: a folha enviada antes continua no prontuário (pode ter sido assinada); aqui fica a lista das versões
+    anteriores:[...((ant&&ant.anteriores)||[]),...(ant&&ant.docId?[{docId:ant.docId,em:ant.em}]:[])]};
+  // guarda a folha final (PDF) no prontuário do integrante; quem não bateu ponto no período não tem folha
   let aviso="";
-  try{
+  if(!folhaTemMarcacao(u))aviso=" Sem marcações de ponto neste período: não há folha em PDF para guardar.";
+  else try{
     if(!ig.id)throw new Error("o integrante não tem cadastro");
-    const blob=await ppdPdfFinal(u,D);
-    reg.docId=await uploadDoc(ig.id,new File([blob],ppdArqNome(u,D.ym,"pdf"),{type:"application/pdf"}),"Folhas de ponto");
-    if(ant&&ant.docId&&S.docs&&S.docs[ant.docId])await removeDoc(S.docs[ant.docId],true);
+    const blob=await ppdPdfFinal(u,D),quando=isoDate(agora)+"_"+String(agora.getHours()).padStart(2,"0")+"h"+String(agora.getMinutes()).padStart(2,"0");
+    reg.docId=await uploadDoc(ig.id,new File([blob],ppdArqNome(u,D.ym+"_enviada-"+quando,"pdf"),{type:"application/pdf"}),"Folhas de ponto");
   }catch(e){console.error(e);aviso=" A folha em PDF não foi guardada no prontuário ("+(e&&e.message||e)+"); baixe e guarde à mão."}
   const doc=ppdEnvDoc(D.ym);
   put("config","pfolha_"+D.ym,{...strip(doc),pessoas:{...(doc.pessoas||{}),[String(u.uid)]:reg}});
@@ -18334,7 +18375,9 @@ function fpdfDesenha(doc,P,lg,emitido){
   f("bold",14,C.esc);txt(fpdfCabe(doc,P.nome,CW-40),M+20,y+15);
   f("normal",8.5,C.mute);txt(fpdfCabe(doc,P.cargo,CW-40),M+20,y+29);
   [["CPF",P.cpf,0],["ADMISSÃO",P.admissao,85],["Nº NO RELÓGIO",P.relogio,170],["ESCALA",P.escala,247]].forEach(([k,v,dx],i)=>{
-    f("normal",6,C.mute);txt(k,M+20+dx,y+44);f("bold",8.5,C.ink);txt(fpdfCabe(doc,v,i===3?CW-20-dx-12:78),M+20+dx,y+54)});
+    // texto comprido (a escala): diminui a letra até 6,5 antes de cortar
+    const w=i===3?CW-20-dx-12:78;let tam=8.5;f("bold",tam,C.ink);while(tam>6.5&&doc.getTextWidth(String(v))>w){tam-=.5;f("bold",tam,C.ink)}
+    f("normal",6,C.mute);txt(k,M+20+dx,y+44);f("bold",tam,C.ink);txt(fpdfCabe(doc,v,w),M+20+dx,y+54)});
   /* 4 cartões de totais */
   y=164;const gap=10,cw=(CW-3*gap)/4;
   [["TRABALHADO",P.trab+" h",P.t.comPonto+" dias com registro",null],["PREVISTO",P.prev+" h",P.t.apurados+" dias na escala",null],
@@ -18349,10 +18392,11 @@ function fpdfDesenha(doc,P,lg,emitido){
   const tabY=227,headH=17,totH=16,n=P.linhas.length,rh=fpdfAlturaLinha(n,boxY-12-tabY-headH-totH);
   // mês com poucos dias: o bloco de baixo sobe para logo depois da tabela (o rodapé fica no fim da página)
   {const sobe=Math.max(0,boxY-(tabY+headH+n*rh+totH+14));boxY-=sobe;declY-=sobe;assinY-=sobe}
-  const extra=P.maxP-2,cols=[["Data",44,"l"],["Dia",28,"l"]];
-  for(let k=0;k<P.maxP;k++)cols.push(["Entrada",extra?33:38,"r"],["Saída",extra?33:38,"r"]);
+  // colunas de batida dividem o espaço que sobra (sempre deixando 60 pt para a observação): com 5 ou mais pares ainda cabe na página
+  const bw=Math.max(22,Math.min(38,Math.floor((CW-234-60)/(2*P.maxP)))),cols=[["Data",44,"l"],["Dia",28,"l"]];
+  for(let k=0;k<P.maxP;k++)cols.push([bw<30?"Ent.":"Entrada",bw,"r"],[bw<30?"Saí.":"Saída",bw,"r"]);
   cols.push(["Ajuste",36,"c"],["Trabalhado",48,"r"],["Previsto",40,"r"],["Saldo",38,"r"]);
-  const usado=cols.reduce((s,c)=>s+c[1],0);cols.push(["Situação / observação",Math.max(40,CW-usado),"l"]);
+  const usado=cols.reduce((s,c)=>s+c[1],0),wObs=Math.max(40,CW-usado);cols.push([wObs<90?"Observação":"Situação / observação",wObs,"l"]);
   const xs=[];{let x=M;cols.forEach(c=>{xs.push(x);x+=c[1]})}
   const cel=(i,t,yy,al)=>{const c=cols[i],x=xs[i];if(al==="r")txt(t,x+c[1]-6,yy,{align:"right"});else if(al==="c")txt(t,x+c[1]/2,yy,{align:"center"});else txt(t,x+6,yy)};
   fill(C.esc);doc.roundedRect(M,tabY,CW,headH,4,4,"F");doc.rect(M,tabY+headH-4,CW,4,"F");
@@ -18406,11 +18450,18 @@ async function folhaPdfGerarPares(pares){
   pares.forEach(([u,R],i)=>{if(i)doc.addPage();fpdfDesenha(doc,fpdfPagina(u,R,e),lg,emitido)});
   return new Blob([doc.output("arraybuffer")],{type:"application/pdf"});
 }
+// antes de baixar: folha com pendência (batida faltando, falta sem justificativa, batida fora da escala) ainda vai mudar
+async function folhaConfirmaPend(users){
+  const L=(users||[]).filter(u=>folhaTemMarcacao(u)&&(u.pendencies||[]).length);if(!L.length)return true;
+  const n=L.reduce((s,u)=>s+u.pendencies.length,0),quem=L.length===1?L[0].nome+" ainda tem":L.length+" pessoa(s) ainda têm";
+  return askConfirm(`${quem} ${n} pendência(s) neste período (batida faltando, falta sem justificativa ou batida fora da escala)${L.length>1?": "+L.slice(0,6).map(u=>u.nome).join(", ")+(L.length>6?"…":""):""}. A folha vai mudar quando forem resolvidas. Baixar assim mesmo?`,"Baixar assim mesmo");
+}
 // botão "Baixar folha (PDF)" no cartão do integrante (aba Ponto)
 async function folhaPdfBaixar(uid){
   const R=POINT.result,u=R&&R.users.find(x=>String(x.uid)===String(uid));
   if(!u)return toast("Calcule o ponto primeiro.",true);
   if(!folhaTemMarcacao(u))return toast("Sem marcações de ponto neste período.",true);
+  if(!await folhaConfirmaPend([u]))return;
   try{
     const nome=nomeInteg(u.ig||{})||u.nome;
     const ok=await saveFile(fpdfNomeArq(nome,refYm(R.end)),await folhaPdfGerar([u],R));
@@ -18422,6 +18473,7 @@ async function folhaPdfTodos(){
   const R=POINT.result;if(!R)return toast("Calcule o ponto primeiro.",true);
   const com=R.users.filter(u=>!semPonto(u.ig||{})&&folhaTemMarcacao(u)),sem=R.users.filter(u=>!semPonto(u.ig||{})&&!folhaTemMarcacao(u));
   if(!com.length)return toast("Sem marcações de ponto neste período.",true);
+  if(!await folhaConfirmaPend(com))return;
   try{
     toast("Gerando as folhas…");
     const ok=await saveFile(`folhas-de-ponto_todos_${refYm(R.end)}.pdf`,await folhaPdfGerar(com,R));

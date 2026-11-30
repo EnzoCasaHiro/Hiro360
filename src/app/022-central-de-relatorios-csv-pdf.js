@@ -347,7 +347,7 @@ async function gerarPdfContador(opt){
   const e=empresa(),R=POINT.result,specs=[];
   if(abas.integrantes)specs.push(specIntegrantes(sel));
   if(R&&abas.jornadas)specs.push(specResumoPonto(sel),specJornadas(sel));
-  if(R&&abas.individual)R.users.filter(u=>!sel||sel.has(String(u.uid))).forEach(u=>specs.push(specFolhaIndividual(u,R)));
+  if(R&&abas.individual)R.users.filter(u=>(!sel||sel.has(String(u.uid)))&&folhaTemMarcacao(u)).forEach(u=>specs.push(specFolhaIndividual(u,R)));
   if(abas.jornadas){const oc=specOcorr({todas:true,sel});if(oc.rows.length)specs.push(oc)}
   if(!specs.length&&!abas.capa)throw new Error("Com essas escolhas não há nada para gerar (jornadas e folha individual precisam do ponto calculado).");
   return relPdf(specs,{capa:abas.capa?{titulo:"Relatório de integrantes e apuração de ponto",linhas:[["Razão social",e.razao],["CNPJ",e.cnpj||"—"],["Endereço",e.endereco],["Telefone / E-mail",`${e.telefone}  ·  ${e.email}`],["Período apurado",R?`${brDate(R.start)} a ${brDate(R.end)}`:"Ponto ainda não calculado"],["Emitido em",new Date().toLocaleString("pt-BR")]]}:null});
@@ -355,6 +355,7 @@ async function gerarPdfContador(opt){
 async function exportXlsx(){
   try{
     const R=POINT.result,inc=integList().filter(i=>miss(i).length).length;
+    if(R&&!await folhaConfirmaPend(R.users))return;
     const ok=await saveFile(`contador-casa-hiro${R?"-"+R.start.slice(0,7):""}.xlsx`,await gerarXlsxContador());
     if(ok&&inc)toast(`${inc} integrante(s) com dados incompletos na planilha.`,true);
   }catch(e){console.error(e);toast("Não foi possível gerar o XLSX: "+(e&&e.message?e.message:e),true)}
@@ -362,6 +363,7 @@ async function exportXlsx(){
 async function exportPdfContador(){
   try{
     const R=POINT.result,inc=integList().filter(i=>miss(i).length).length;
+    if(R&&!await folhaConfirmaPend(R.users))return;
     const ok=await saveFile(`contador-casa-hiro${R?"-"+R.start.slice(0,7):""}.pdf`,await gerarPdfContador());
     if(ok&&inc)toast(`${inc} integrante(s) com dados incompletos no relatório.`,true);
   }catch(e){console.error(e);toast("Não foi possível gerar o PDF: "+(e&&e.message?e.message:e),true)}

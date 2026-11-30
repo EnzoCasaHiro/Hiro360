@@ -49,7 +49,9 @@ function fpdfDesenha(doc,P,lg,emitido){
   f("bold",14,C.esc);txt(fpdfCabe(doc,P.nome,CW-40),M+20,y+15);
   f("normal",8.5,C.mute);txt(fpdfCabe(doc,P.cargo,CW-40),M+20,y+29);
   [["CPF",P.cpf,0],["ADMISSÃO",P.admissao,85],["Nº NO RELÓGIO",P.relogio,170],["ESCALA",P.escala,247]].forEach(([k,v,dx],i)=>{
-    f("normal",6,C.mute);txt(k,M+20+dx,y+44);f("bold",8.5,C.ink);txt(fpdfCabe(doc,v,i===3?CW-20-dx-12:78),M+20+dx,y+54)});
+    // texto comprido (a escala): diminui a letra até 6,5 antes de cortar
+    const w=i===3?CW-20-dx-12:78;let tam=8.5;f("bold",tam,C.ink);while(tam>6.5&&doc.getTextWidth(String(v))>w){tam-=.5;f("bold",tam,C.ink)}
+    f("normal",6,C.mute);txt(k,M+20+dx,y+44);f("bold",tam,C.ink);txt(fpdfCabe(doc,v,w),M+20+dx,y+54)});
   /* 4 cartões de totais */
   y=164;const gap=10,cw=(CW-3*gap)/4;
   [["TRABALHADO",P.trab+" h",P.t.comPonto+" dias com registro",null],["PREVISTO",P.prev+" h",P.t.apurados+" dias na escala",null],
@@ -64,10 +66,11 @@ function fpdfDesenha(doc,P,lg,emitido){
   const tabY=227,headH=17,totH=16,n=P.linhas.length,rh=fpdfAlturaLinha(n,boxY-12-tabY-headH-totH);
   // mês com poucos dias: o bloco de baixo sobe para logo depois da tabela (o rodapé fica no fim da página)
   {const sobe=Math.max(0,boxY-(tabY+headH+n*rh+totH+14));boxY-=sobe;declY-=sobe;assinY-=sobe}
-  const extra=P.maxP-2,cols=[["Data",44,"l"],["Dia",28,"l"]];
-  for(let k=0;k<P.maxP;k++)cols.push(["Entrada",extra?33:38,"r"],["Saída",extra?33:38,"r"]);
+  // colunas de batida dividem o espaço que sobra (sempre deixando 60 pt para a observação): com 5 ou mais pares ainda cabe na página
+  const bw=Math.max(22,Math.min(38,Math.floor((CW-234-60)/(2*P.maxP)))),cols=[["Data",44,"l"],["Dia",28,"l"]];
+  for(let k=0;k<P.maxP;k++)cols.push([bw<30?"Ent.":"Entrada",bw,"r"],[bw<30?"Saí.":"Saída",bw,"r"]);
   cols.push(["Ajuste",36,"c"],["Trabalhado",48,"r"],["Previsto",40,"r"],["Saldo",38,"r"]);
-  const usado=cols.reduce((s,c)=>s+c[1],0);cols.push(["Situação / observação",Math.max(40,CW-usado),"l"]);
+  const usado=cols.reduce((s,c)=>s+c[1],0),wObs=Math.max(40,CW-usado);cols.push([wObs<90?"Observação":"Situação / observação",wObs,"l"]);
   const xs=[];{let x=M;cols.forEach(c=>{xs.push(x);x+=c[1]})}
   const cel=(i,t,yy,al)=>{const c=cols[i],x=xs[i];if(al==="r")txt(t,x+c[1]-6,yy,{align:"right"});else if(al==="c")txt(t,x+c[1]/2,yy,{align:"center"});else txt(t,x+6,yy)};
   fill(C.esc);doc.roundedRect(M,tabY,CW,headH,4,4,"F");doc.rect(M,tabY+headH-4,CW,4,"F");
@@ -121,11 +124,18 @@ async function folhaPdfGerarPares(pares){
   pares.forEach(([u,R],i)=>{if(i)doc.addPage();fpdfDesenha(doc,fpdfPagina(u,R,e),lg,emitido)});
   return new Blob([doc.output("arraybuffer")],{type:"application/pdf"});
 }
+// antes de baixar: folha com pendência (batida faltando, falta sem justificativa, batida fora da escala) ainda vai mudar
+async function folhaConfirmaPend(users){
+  const L=(users||[]).filter(u=>folhaTemMarcacao(u)&&(u.pendencies||[]).length);if(!L.length)return true;
+  const n=L.reduce((s,u)=>s+u.pendencies.length,0),quem=L.length===1?L[0].nome+" ainda tem":L.length+" pessoa(s) ainda têm";
+  return askConfirm(`${quem} ${n} pendência(s) neste período (batida faltando, falta sem justificativa ou batida fora da escala)${L.length>1?": "+L.slice(0,6).map(u=>u.nome).join(", ")+(L.length>6?"…":""):""}. A folha vai mudar quando forem resolvidas. Baixar assim mesmo?`,"Baixar assim mesmo");
+}
 // botão "Baixar folha (PDF)" no cartão do integrante (aba Ponto)
 async function folhaPdfBaixar(uid){
   const R=POINT.result,u=R&&R.users.find(x=>String(x.uid)===String(uid));
   if(!u)return toast("Calcule o ponto primeiro.",true);
   if(!folhaTemMarcacao(u))return toast("Sem marcações de ponto neste período.",true);
+  if(!await folhaConfirmaPend([u]))return;
   try{
     const nome=nomeInteg(u.ig||{})||u.nome;
     const ok=await saveFile(fpdfNomeArq(nome,refYm(R.end)),await folhaPdfGerar([u],R));
@@ -137,6 +147,7 @@ async function folhaPdfTodos(){
   const R=POINT.result;if(!R)return toast("Calcule o ponto primeiro.",true);
   const com=R.users.filter(u=>!semPonto(u.ig||{})&&folhaTemMarcacao(u)),sem=R.users.filter(u=>!semPonto(u.ig||{})&&!folhaTemMarcacao(u));
   if(!com.length)return toast("Sem marcações de ponto neste período.",true);
+  if(!await folhaConfirmaPend(com))return;
   try{
     toast("Gerando as folhas…");
     const ok=await saveFile(`folhas-de-ponto_todos_${refYm(R.end)}.pdf`,await folhaPdfGerar(com,R));

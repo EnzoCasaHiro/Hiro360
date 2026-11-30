@@ -134,3 +134,13 @@ test('folha de ponto enviada (config/pfolha_): grava quem edita o ponto; contado
   assert.equal(perm.podeGravar(await c('cont'), 'config/pfolha_2026-11'), false);
   assert.equal(perm.podeLer(await c('fin'), 'config/pfolha_2026-11', {}), false);
 });
+
+test('mês fechado (config/fech_): só gestão de pessoas grava; ponto e contador leem o saldo guardado; financeiro não', async () => {
+  const mat = { custom: { pto: { mods: { ponto: 2 } }, cont: { mods: { contador: 1 } }, gp: { mods: { gp: 2 } }, fin: { mods: { fin: 2 } } } };
+  const c = async p => ctx({ 'acessos/u_ana': { perfil: p, ativo: true }, 'perfis/matriz': mat }, ana);
+  assert.equal(perm.podeGravar(await c('gp'), 'config/fech_202611'), true);
+  assert.equal(perm.podeGravar(await c('pto'), 'config/fech_202611'), false);
+  assert.equal(perm.podeLer(await c('pto'), 'config/fech_202611', {}), true);
+  assert.equal(perm.podeLer(await c('cont'), 'config/fech_202611', {}), true);
+  assert.equal(perm.podeLer(await c('fin'), 'config/fech_202611', {}), false);
+});

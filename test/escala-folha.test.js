@@ -8,8 +8,8 @@ const ler = f => fs.readFileSync(path.join(__dirname, '../src/app', f), 'utf8').
 const trecho = (f, ini, fim) => { const s = ler(f), a = s.indexOf(ini), b = s.indexOf(fim, a); assert.ok(a >= 0 && b > a, 'trecho não encontrado em ' + f); return s.slice(a, b); };
 const linha = (f, re) => { const m = ler(f).match(re); assert.ok(m, 'trecho não encontrado em ' + f); return m[0]; };
 
-function ctx() {
-  const c = { escalasTexto: () => 'DO CADASTRO', escalaMinSemana: () => 54 * 60, igNaData: g => g };
+function ctx(nomes) {
+  const c = { escalasTexto: () => 'DO CADASTRO', escalaMinSemana: () => 54 * 60, igNaData: g => g, escalasPeriodo: () => (nomes || ['Semanal']).map(nome => ({ nome })) };
   vm.createContext(c);
   vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('009-turnos-integrantes.js', 'const WD_FULL', 'function shiftSummary'),
     trecho('004-ajustes-de-escala-por-dia.js', '// escala que de fato valeu', 'function escalasTexto('), 'this.f={escalaDaFolha};'].join('\n'), c);
@@ -31,6 +31,21 @@ test('previsto lançado à mão: a folha mostra 44h (seg a sáb), não as horas 
   const e = ctx()({ ig: { id: 'a' }, rows: linhas(true) }, R);
   assert.strictEqual(e.min, 44 * 60);
   assert.match(e.texto, /^44h semanais \(Seg, Ter, Qua, Qui, Sex, Sáb\)/);
+});
+
+test('12x36 no cadastro: previsto lançado à mão não vira "44h semanais"', () => {
+  const e = ctx(['12x36'])({ ig: { id: 'a' }, rows: linhas(true) }, R);
+  assert.strictEqual(e.texto, 'DO CADASTRO');
+});
+
+test('ciclo 6x1 no cadastro: previsto lançado à mão também não vira escala semanal', () => {
+  const e = ctx(['Ciclo 6x1'])({ ig: { id: 'a' }, rows: linhas(true) }, R);
+  assert.strictEqual(e.texto, 'DO CADASTRO');
+});
+
+test('texto da escala pelo previsto lançado é curto (cabe no cabeçalho da folha)', () => {
+  const e = ctx()({ ig: { id: 'a' }, rows: linhas(true) }, R);
+  assert.ok(e.texto.length <= 62, e.texto);
 });
 
 test('sem previsto lançado à mão: continua a escala do cadastro', () => {

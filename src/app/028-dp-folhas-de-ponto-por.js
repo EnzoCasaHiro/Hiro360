@@ -69,6 +69,7 @@ async function folhasBaixar(){
   if(!R&&fm.length===1&&fm[0]==="fpdf")return toast("Calcule o ponto na aba Ponto primeiro — a folha de ponto em PDF depende dele.",true);
   if(!R&&!A.capa&&!A.integrantes)return toast("Calcule o ponto na aba Ponto primeiro — jornadas e folha individual dependem dele.",true);
   const per=R?refYm(R.end):"sem-periodo";
+  if(R){const us=new Set(sel.map(chaveFolha));if(!await folhaConfirmaPend(R.users.filter(u=>us.has(String(u.uid)))))return}
   toast("Gerando as folhas…");
   try{
     const arq=[],semPdf=new Set(),gerar=async(uids,rot,umaPessoa)=>{
@@ -78,9 +79,12 @@ async function folhasBaixar(){
         if(com.length)arq.push({nome:umaPessoa?fpdfNomeArq(nomeInteg(com[0].ig||{})||com[0].nome,per):`folhas-de-ponto_${rot}_${per}.pdf`,blob:await folhaPdfGerar(com,R)})}
       if(fm.includes("csv")&&R&&(A.jornadas||A.individual))arq.push({nome:`folha-ponto_${rot}_${per}.csv`,blob:relCsv(specJornadas(uids))});
     };
-    if(FOLHA.modo==="pessoa"){const usados=new Set();for(const x of sel){let r=safe(x.nome),n=1;while(usados.has(r))r=safe(x.nome)+"_"+(++n);usados.add(r);await gerar([chaveFolha(x)],r,true)}}
+    // um arquivo por pessoa: quem não tem batida no período fica sem folha (em nenhum formato)
+    if(FOLHA.modo==="pessoa"){const usados=new Set(),porUid=new Map(R?R.users.map(u=>[String(u.uid),u]):[]);
+      for(const x of sel){const u=porUid.get(chaveFolha(x));if(R&&(!u||!folhaTemMarcacao(u))){semPdf.add(x.nome);continue}
+        let r=fpdfSlug(x.nome),n=1;while(usados.has(r))r=fpdfSlug(x.nome)+"_"+(++n);usados.add(r);await gerar([chaveFolha(x)],r,true)}}
     else await gerar(sel.map(chaveFolha),rotuloFolha(sel));
-    if(semPdf.size)toast(`Sem marcações de ponto neste período (sem folha em PDF): ${[...semPdf].join(", ")}.`,true);
+    if(semPdf.size)toast(`Sem marcações de ponto neste período (sem folha): ${[...semPdf].join(", ")}.`,true);
     if(!arq.length)return toast("Nada para gerar com essas escolhas.",true);
     const registra=ok=>{if(ok&&typeof audit==="function")audit("relatorio",`Folhas de ponto (${fm.join("/")}): ${sel.length} integrante(s) · ${per}`)};
     if(arq.length===1){registra(await saveFile(arq[0].nome,arq[0].blob));return}
@@ -136,14 +140,16 @@ async function folhaMesesBaixar(){
       const ini=refIni(m),fim=fimCalc(m);if(fim<ini){sem.push(m);continue}
       const r=calcSilencioso(ini,fim);
       if(!r||r.erro)throw new Error(`${fmmRot(m)}: ${(r&&r.erro)||"não foi possível calcular"}`);
-      const u=r.users.find(x=>x.ig&&x.ig.id===ig.id);if(!u){sem.push(m);continue}
+      // mês sem nenhuma batida: sem folha (igual aos outros botões de folha)
+      const u=r.users.find(x=>x.ig&&x.ig.id===ig.id);if(!u||!folhaTemMarcacao(u)){sem.push(m);continue}
       pares.push([u,{users:r.users,start:ini,end:fim}]);
       const sp=specFolhaIndividual(u,{users:r.users,start:ini,end:fim});sp.titulo=`Folha de ponto ${fmmRot(m)} — ${u.nome}`;specs.push(sp);
     }
     if(!specs.length)return toast(`Não há ponto de ${nomeInteg(ig)} entre ${fmmRot(de)} e ${fmmRot(ate)}.`,true);
+    if(!await folhaConfirmaPend(pares.map(([u])=>u)))return;
     const blob=FMM.fmt==="xlsx"?await relXlsx(specs):await folhaPdfGerarPares(pares);
-    const ok=await saveFile(`folha-ponto_${safe(nomeInteg(ig))}_${de}_a_${ate}.${FMM.fmt}`,blob);
-    if(ok&&sem.length)toast(`Sem ponto (fora do contrato ou mês ainda não começou): ${sem.map(fmmRot).join(", ")}.`,true);
+    const ok=await saveFile(`folha-ponto_${fpdfSlug(nomeInteg(ig))}_${de}_a_${ate}.${FMM.fmt}`,blob);
+    if(ok&&sem.length)toast(`Sem folha (sem batidas, fora do contrato ou mês ainda não começou): ${sem.map(fmmRot).join(", ")}.`,true);
   }catch(e){console.error(e);toast("Não foi possível gerar a folha: "+(e&&e.message?e.message:e),true)}
 }
 

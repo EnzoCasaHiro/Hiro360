@@ -245,7 +245,8 @@ function folhaDados(u,R){
     return{day:r.day,dia:WD3[pyWeekday(r.day)],fds:pyWeekday(r.day)>=5,pares:xlParesDia(r),ajuste:xlAjuste(r),worked:r.workedMin||0,expected:r.expectedMin||0,saldo:r.saldo||0,status:r.status,obs,etq,texto:folhaObsCurta(obs,etq)}});
   return{rows,fb:folhaBanco(u,R),temMarcacao:folhaTemMarcacao(u),
     t:{worked:u.t.worked||0,expected:u.t.expected||0,saldo:u.t.saldo||0,mais:u.t.mais||0,menos:u.t.menos||0,
-       apurados:u.rows.filter(x=>x.status!=="folga").length,comPonto:u.rows.filter(x=>x.workedMin>0).length,faltas:u.t.faltas||0,atestados:u.t.atestados||0}};
+       // dias na escala = dias com horas previstas; dias com registro = dias com batida de verdade (atestado e esquecimento não contam)
+       apurados:rows.filter(x=>x.expected>0).length,comPonto:rows.filter(x=>x.pares.some(p=>p&&(p[0]||p[1]))).length,faltas:u.t.faltas||0,atestados:u.t.atestados||0}};
 }
 // folha de ponto de uma pessoa: fórmulas visíveis, pronta para editar no Excel ou no Google Planilhas; mesclagem só fora da tabela de dias
 function buildPersonSheet(wb,e,ig,u,maxP){
@@ -281,7 +282,7 @@ function buildPersonSheet(wb,e,ig,u,maxP){
   // resumo: rótulo na coluna A, número na coluna "Previsto"
   r=tr+2;xcBloco(ws,r,nC,"Resumo do período");r++;
   const linhaFundo=(rw,fundo,font)=>{for(let c=1;c<=nC;c++)xcCel(ws.getCell(rw,c),fundo,font)};
-  [["Dias apurados",`COUNT(${faixa(1)})-COUNTIF(${faixa(oC)},"Folga*")`,D.t.apurados],["Dias com registro de ponto",`COUNTIF(${faixa(wC)},">0")`,D.t.comPonto],
+  [["Dias na escala (com horas previstas)",`COUNTIF(${faixa(pC)},">0")`,D.t.apurados],["Dias com registro de ponto (batidas)",`SUMPRODUCT(--(((${faixa(3)}<>"")+(${faixa(4)}<>""))>0))`,D.t.comPonto],
    ["Faltas",`COUNTIFS(${faixa(oC)},"Falta*",${faixa(wC)},0)`,D.t.faltas],["Atestados",`COUNTIF(${faixa(oC)},"Atestado*")`,D.t.atestados]].forEach(([k,f,v])=>{
     linhaFundo(r);ws.getCell(r,1).value=k;const c=ws.getCell(r,pC);c.value={formula:f,result:v};c.font=xcFonte({bold:true});c.alignment={horizontal:"right",vertical:"middle"};ws.getRow(r).height=19;r++});
   // banco de horas: minutos na coluna "Saldo", em horas na "Observação"
@@ -342,7 +343,7 @@ function buildWorkbook(opt){
     const maxP=xlMaxPares(R.users.flatMap(u=>u.rows));
     if(abas.jornadas)buildJornadasSheet(wb,R,maxP);
     if(abas.jornadas&&R.users.some(u=>(u.t.nightReal||0)>0))buildNoturnoSheet(wb,R);
-    if(abas.individual)R.users.forEach(u=>buildPersonSheet(wb,e,u.ig||{},u,maxP));
+    if(abas.individual)R.users.filter(folhaTemMarcacao).forEach(u=>buildPersonSheet(wb,e,u.ig||{},u,maxP));
   }
   if(!wb.worksheets.length)throw new Error("Com essas escolhas não há nenhuma aba para gerar (jornadas e folha individual precisam do ponto calculado).");
   return wb;

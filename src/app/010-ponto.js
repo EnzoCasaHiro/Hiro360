@@ -1,5 +1,11 @@
 /* ================= PONTO ================= */
-const POINT={punches:[],file:"",div:[],start:"",end:"",hol:"",dup:3,keep:"first",wb:240,wa:240,brk:true,result:null,err:""};
+const POINT={punches:[],file:"",div:[],start:"",end:"",result:null,err:""};
+// regras do cálculo: ficam salvas (config/x_m_ponto) e valem igual em todas as telas e computadores — ponto, folha e banco de horas
+const PONTO_OPC_PADRAO={dup:3,keep:"first",wb:240,wa:240,brk:true};
+function pontoOpc(){
+  const o={...PONTO_OPC_PADRAO,...((typeof xmcfg==="function"&&xmcfg("ponto").opc)||{})},n=(v,min,max,d)=>Number.isFinite(+v)?Math.min(max,Math.max(min,Math.round(+v))):d;
+  return{dup:n(o.dup,0,60,3),keep:o.keep==="last"?"last":"first",wb:n(o.wb,0,720,240),wa:n(o.wa,0,720,240),brk:o.brk!==false};
+}
 /* ponto do período: período de referência de 26 a 25; as datas só mudam à mão em "Regras do cálculo" */
 function pontoSyncRef(){const P=POINT;if(P.custom)return;const ym=pontoRef(),f=fimCalc(ym);P.start=refIni(ym);P.end=f<refIni(ym)?refIni(ym):f}
 const PEND_TIPO={falta:"Faltou sem justificativa",falta_pontual:"Esqueceu de bater o ponto",falta_entrada:"Falta a batida de entrada",falta_saida:"Falta a batida de saída",marcacao_sem_escala:"Bateu ponto em dia de folga"};
@@ -38,11 +44,12 @@ function pgPonto(){
   <details class="card" style="margin-bottom:16px"><summary style="cursor:pointer;font-weight:700">Regras do cálculo e datas à mão (avançado)</summary>
    <p class="sub" style="margin:8px 0">Só mude se souber o que está fazendo. As datas à mão servem para conferir um trecho; para a folha e o banco de horas, use o período de 26 a 25.</p>
    <div class="row"><div><label>De</label><input type="date" id="start" value="${P.start}"></div><div><label>Até</label><input type="date" id="end" value="${P.end}"></div>
-    <div style="flex:2"><label>Feriados a mais (AAAA-MM-DD, separados por vírgula)</label><input id="hol" value="${esc(P.hol)}" placeholder="2026-09-07"></div></div>
-   <div class="row"><div><label>Batidas repetidas até (min)</label><input type="number" id="dup" value="${P.dup}"></div>
-    <div><label>Na batida repetida, vale a</label><select id="keep"><option value="first" ${P.keep==="first"?"selected":""}>primeira</option><option value="last" ${P.keep==="last"?"selected":""}>última</option></select></div>
-    <div><label>Aceitar batida antes do turno (min)</label><input type="number" id="wb" value="${P.wb}"></div><div><label>Aceitar batida depois do turno (min)</label><input type="number" id="wa" value="${P.wa}"></div></div>
-   <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="brk" ${P.brk?"checked":""}> Descontar o intervalo já previsto no turno</label></details>
+    <div style="flex:2" class="sub">Feriados: ficam no calendário, em Escalas e turnos → Turnos e feriados (valem para todos e para a folha).</div></div>
+   ${(()=>{const O=pontoOpc(),dis=podeEd("ponto")?"":"disabled";return `<p class="sub" style="margin:10px 0 4px">As regras abaixo ficam <b>salvas para todos</b>: valem no ponto, na folha de ponto e no banco de horas, em qualquer computador.</p>
+   <div class="row"><div><label>Batidas repetidas até (min)</label><input type="number" id="dup" min="0" max="60" value="${O.dup}" ${dis}></div>
+    <div><label>Na batida repetida, vale a</label><select id="keep" ${dis}><option value="first" ${O.keep==="first"?"selected":""}>primeira</option><option value="last" ${O.keep==="last"?"selected":""}>última</option></select></div>
+    <div><label>Aceitar batida antes do turno (min)</label><input type="number" id="wb" min="0" max="720" value="${O.wb}" ${dis}></div><div><label>Aceitar batida depois do turno (min)</label><input type="number" id="wa" min="0" max="720" value="${O.wa}" ${dis}></div></div>
+   <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="brk" ${O.brk?"checked":""} ${dis}> Descontar o intervalo já previsto no turno</label>`})()}</details>
   <div id="out">${R?renderResult(R):`<div class="empty">${Object.keys(S.marcacoes).length?`Clique em "Calcular o período".`:"Importe o arquivo do relógio e clique em \"Calcular o período\"."}<br>Os turnos de cada integrante ficam em Escalas e turnos.</div>`}</div>
   </div>`;
 }
@@ -57,8 +64,10 @@ function bindPonto(){
   drop.ondragover=e=>{e.preventDefault();drop.classList.add("on")};drop.ondragleave=()=>drop.classList.remove("on");
   drop.ondrop=e=>{e.preventDefault();drop.classList.remove("on");if(e.dataTransfer.files[0])loadLog(e.dataTransfer.files[0])};
   fi.onchange=()=>fi.files[0]&&loadLog(fi.files[0]);
-  const sync=()=>{P.hol=$("hol").value;P.dup=+$("dup").value;P.keep=$("keep").value;P.wb=+$("wb").value;P.wa=+$("wa").value;P.brk=$("brk").checked};
-  ["hol","dup","keep","wb","wa","brk"].forEach(k=>$(k).onchange=sync);
+  // regras salvas para todos: o banco de horas e as folhas passam a usar o novo valor
+  const sync=()=>{if(!podeEd("ponto"))return;xmsave("ponto",{opc:{dup:+$("dup").value,keep:$("keep").value,wb:+$("wb").value,wa:+$("wa").value,brk:$("brk").checked}});
+    BHCACHE.clear();toast("Regra do cálculo salva para todos.");if(P.result)calcular(true)};
+  ["dup","keep","wb","wa","brk"].forEach(k=>$(k).onchange=sync);
   // datas à mão: saem do período de 26 a 25 até clicar em "Voltar"
   ["start","end"].forEach(k=>$(k).onchange=()=>{P.custom=true;P.start=$("start").value;P.end=$("end").value;P.result=null;go("ponto",true)});
   const cx=$("pcustx");if(cx)cx.onclick=()=>{P.custom=false;P.result=null;go("ponto",true)};
@@ -98,8 +107,8 @@ function calcular(show){
     if(!P.punches.length&&!Object.keys(S.marcacoes).length)throw new Error("Carregue o arquivo do relógio primeiro.");
     if(!P.start||!P.end)throw new Error("Defina o período (de/até).");
     if(P.start>P.end)throw new Error("A data 'De' precisa ser antes de 'Até'.");
-    const shifts=buildShifts(),holidays=new Set([...holidaySet(P.start,P.end),...P.hol.split(",").map(s=>s.trim()).filter(Boolean)]);
-    const cfg={dupWindowMin:P.dup,dupKeep:P.keep,windowBeforeMin:P.wb,windowAfterMin:P.wa,tolPerPunchMin:5,tolDailyMin:10,deductPresetBreak:P.brk};
+    const shifts=buildShifts(),holidays=new Set(holidaySet(P.start,P.end)),O=pontoOpc();
+    const cfg={dupWindowMin:O.dup,dupKeep:O.keep,windowBeforeMin:O.wb,windowAfterMin:O.wa,tolPerPunchMin:5,tolDailyMin:10,deductPresetBreak:O.brk};
     const span=[];for(let d=P.start;d<=P.end;d=addDaysIso(d,1))span.push(d);
     const uids=new Set([...P.punches.map(p=>p.userId),...Object.values(S.marcacoes).map(m=>+m.uid)]);
     Object.values(S.integrantes).forEach(i=>{if(i.uid!=null&&i.turno)uids.add(+i.uid)});

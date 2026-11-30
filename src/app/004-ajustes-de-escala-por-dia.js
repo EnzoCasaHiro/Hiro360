@@ -105,9 +105,12 @@ const escalaHorasTxt=min=>String(Math.round(min/6)/10).replace(".",",")+"h seman
 // texto da escala para a folha de ponto e o cartão: o cadastro, ou o que valeu de fato quando o previsto foi lançado à mão
 function escalaDaFolha(u,R){
   const ig=(u&&u.ig)||{};if(!ig.id)return{texto:"—",min:0};
-  const mexido=(u.rows||[]).some(r=>(r.flags||[]).some(f=>f==="previsto_manual"||f==="escala_lancada"));
+  // 12x36 e ciclos (6x1...) mudam de dia da semana: contar "dias da semana trabalhados" dá uma escala semanal falsa.
+  // A conta pelo previsto só vale para quem tem dias fixos da semana no cadastro.
+  const ciclo=escalasPeriodo(ig,R.start,R.end).some(x=>x.nome==="12x36"||/^Ciclo /.test(x.nome));
+  const mexido=!ciclo&&(u.rows||[]).some(r=>(r.flags||[]).some(f=>f==="previsto_manual"||f==="escala_lancada"));
   const real=mexido?escalaSemanaReal(u.rows):null;
-  if(real)return{texto:escalaHorasTxt(real.min)+" ("+real.dias.map(w=>WD_FULL[w].slice(0,3)).join(", ")+") - pelo previsto lançado no ponto",min:real.min};
+  if(real)return{texto:escalaHorasTxt(real.min)+" ("+real.dias.map(w=>WD_FULL[w].slice(0,3)).join(", ")+") · previsto à mão",min:real.min};
   return{texto:escalasTexto(ig,R.start,R.end),min:escalaMinSemana(igNaData(ig,R.end))};
 }
 function escalasTexto(ig,de,ate){

@@ -194,7 +194,7 @@ function modoFields(i){
   const modo=i.escalaModo||"semana";
   if(modo==="ciclo"){
     const dm=WD[pyWeekday(i.cicloInicio||isoDate(new Date()))];
-    return `<div class="cicline">Trabalha <span class="stepwrap"><input type="number" min="1" data-e="cicloTrab" value="${i.cicloTrab||1}" title="Dias trabalhados seguidos"></span> dia(s), depois folga <span class="stepwrap"><input type="number" min="0" data-e="cicloFolga" value="${i.cicloFolga??1}" title="Dias de folga seguidos"></span> dia(s).</div>
+    return `<div class="cicline">Trabalha <input type="number" min="1" data-e="cicloTrab" value="${i.cicloTrab||1}" title="Dias trabalhados seguidos"> dia(s), depois folga <input type="number" min="0" data-e="cicloFolga" value="${i.cicloFolga??1}" title="Dias de folga seguidos"> dia(s).</div>
      <div class="cicline" style="margin-top:6px">Uma data em que trabalhou: <input type="date" data-e="cicloInicio" value="${i.cicloInicio||""}"> <button type="button" class="b sec sm" data-preset1212="${i.id}">12×36</button> <button type="button" class="b sec sm" data-preset61="${i.id}">6×1</button></div>
      <div class="sub" style="margin-top:6px">${i.cicloInicio?`Ex.: ${brDate(i.cicloInicio)} (${dm}) foi dia trabalhado.`:"Escolha qualquer data marcada como dia trabalhado para calibrar o ciclo."}${eh1236(i)?" Na 12x36 o ponto segue os plantões batidos no relógio (dia sim, dia não); esta data só vale quando não há batidas.":""}</div>`;
   }

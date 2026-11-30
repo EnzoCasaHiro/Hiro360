@@ -13,10 +13,10 @@ const linha = (f, re) => { const m = ler(f).match(re); assert.ok(m, 'trecho não
 
 // saldo de cada dia por período de referência (26 a 25)
 const DIAS = { '2026-08-26': [['2026-09-10', 60]], '2026-09-26': [['2026-09-29', 30], ['2026-10-05', 20]], '2026-10-26': [['2026-11-03', -15]] };
-function banco(zera) {
+function banco(zera, fech) {
   const ig = { id: 'a', nome: 'Ana' };
   const ctx = {
-    S: { marcacoes: {}, config: { x_gp: { bh: { inicio: '2026-09', limiteH: 40, ...(zera ? { zera } : {}) } } },
+    S: { marcacoes: {}, integrantes: { a: ig }, config: { x_gp: { bh: { inicio: '2026-09', limiteH: 40, ...(zera ? { zera } : {}) } }, ...(fech || {}) },
       bh: { l1: { integ: 'a', data: '2026-09-28', h: -1 }, l2: { integ: 'a', data: '2026-10-10', h: -0.5 } } },
     hojeIso: () => '2026-12-31',
     calcSilencioso: ini => { const rows = (DIAS[ini] || []).map(([day, saldo]) => ({ day, saldo })); const s = rows.reduce((t, r) => t + r.saldo, 0);
@@ -27,6 +27,7 @@ function banco(zera) {
     linha('002-motor-de-ponto-mantido.js', /function isoDate.*\n/), linha('002-motor-de-ponto-mantido.js', /function addDaysIso.*\n/),
     trecho('005-utilidades.js', '/* >>> periodo-ref */', '/* <<< periodo-ref */'),
     linha('030-extras-nucleo.js', /const xs=.*\n/), linha('030-extras-nucleo.js', /const xcfg=.*\n/),
+    linha('031-gestao-de-pessoas.js', /const fechDoc=.*\n/),
     trecho('031-gestao-de-pessoas.js', 'const fimCalc=', '\n// banco de horas de um mês para a folha'),
     'this.f={bhSaldos};'
   ].join('\n'), ctx);
@@ -47,4 +48,16 @@ test('zerado em 01/10: o que veio antes (saldo de 29/09 e lançamento de 28/09) 
 
 test('meses antes da zeragem continuam com o histórico de antes', () => {
   assert.deepStrictEqual(banco('2026-10-01')('2026-09'), { ant: 0, mes: 60, lanc: 0, acum: 60 });
+});
+
+// mês fechado: o banco usa o saldo guardado no fechamento, mesmo que a conta de hoje dê outro número
+test('mês fechado: vale o saldo guardado no fechamento (mudança depois não mexe no banco)', () => {
+  const fech = { fech_202609: { fechado: true, saldos: { a: { s: 100, mais: 100, menos: 0, trab: 0, esp: 0 } } } };
+  assert.deepStrictEqual(banco(null, fech)('2026-11'), { ant: 100 + 50 - 90, mes: -15, lanc: 0, acum: 45 });
+  assert.strictEqual(banco(null, fech)('2026-09').mes, 100);
+});
+
+test('mês reaberto: volta a refazer a conta', () => {
+  const fech = { fech_202609: { fechado: false, saldos: { a: { s: 100 } } } };
+  assert.deepStrictEqual(banco(null, fech)('2026-11'), { ant: 60 + 50 - 90, mes: -15, lanc: 0, acum: 5 });
 });

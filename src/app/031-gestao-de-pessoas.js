@@ -64,10 +64,23 @@ const primeiraMarca=()=>{const l=Object.values(S.marcacoes).filter(m=>!m.removid
 const bhCfg=()=>({limiteH:40,inicio:primeiraMarca(),...(xcfg("gp").bh||{})});
 // zeragem do banco de todos: vale para os meses a partir do mês da data; antes disso, o histórico fica como era
 const bhZera=(c,ym)=>c.zera&&ym>=refYm(c.zera)?c.zera:"";
+// saldos guardados quando o mês foi fechado ({id do integrante: {s,mais,menos,trab,esp}}); null se o mês está aberto ou é o da zeragem
+function bhCongelado(m,z){const f=fechDoc(m);return f&&f.fechado&&f.saldos&&!(z&&refYm(z)===m)?f.saldos:null}
+// saldo de cada pessoa no mês, para guardar no fechamento
+function bhSaldosDoMes(m){
+  if(fimCalc(m)<refIni(m))return{};
+  BHCACHE.clear();const r=calcSilencioso(refIni(m),fimCalc(m));if(!r||r.erro)return null;
+  const o={};r.users.forEach(u=>{if(u.ig&&u.ig.id)o[u.ig.id]={s:u.t.saldo||0,mais:u.t.mais||0,menos:u.t.menos||0,trab:u.t.worked||0,esp:u.t.expected||0}});return o;
+}
 function bhSaldos(ym){
   const c=bhCfg(),z=bhZera(c,ym),ini=z&&refYm(z)>c.inicio?refYm(z):c.inicio,meses=mesesEntre(ini<=ym?ini:ym,ym),por=new Map(),erros=[];
   meses.forEach(m=>{
     if(fimCalc(m)<refIni(m))return;
+    // mês fechado: vale o saldo guardado no fechamento (mudar cadastro, turno ou feriado depois não mexe nele).
+    // No mês da zeragem precisa dos dias, então refaz a conta.
+    const fz=bhCongelado(m,z);
+    if(fz){Object.entries(fz).forEach(([id,v])=>{const ig=S.integrantes[id];if(!ig)return;const x=por.get(id)||{ig,mes:0,mais:0,menos:0,trab:0,esp:0,ant:0,lanc:0,acum:0,zerado:0};
+      x.acum+=v.s||0;if(m===ym){x.mes=v.s||0;x.mais=v.mais||0;x.menos=v.menos||0;x.trab=v.trab||0;x.esp=v.esp||0}else x.ant+=v.s||0;por.set(id,x)});return}
     const r=calcSilencioso(refIni(m),fimCalc(m));
     if(!r||r.erro){erros.push(r&&r.erro);return}
     r.users.forEach(u=>{if(!u.ig||!u.ig.id)return;const x=por.get(u.ig.id)||{ig:u.ig,mes:0,mais:0,menos:0,trab:0,esp:0,ant:0,lanc:0,acum:0,zerado:0};
@@ -88,7 +101,7 @@ function folhaBanco(u,R){
   const ym=refYm(R.end),c=bhCfg(),x=u.ig&&u.ig.id?bhSaldosMemo(ym).por.get(u.ig.id):null;
   const ant=x?x.ant:0,lanc=x?x.lanc:0,saldo=u.t.saldo||0,fim=ant+saldo+lanc,mm=ym.slice(5)+"/"+ym.slice(0,4);
   const pend=u.rows.filter(r=>r.status===PENDENCIA).length,mesCheio=R.start===refIni(ym)&&R.end<=refFim(ym);
-  const notas=["Horas a mais e a menos já descontam a tolerância de até 5 min por marcação e 10 min por dia (CLT art. 58 §1º). Atestados e justificativas contam como cumpridos."];
+  const notas=["Horas a mais e a menos já descontam a tolerância de até 5 min por marcação e 10 min por dia (CLT art. 58 §1º). Atestado, falta justificada e esquecimento de ponto contam as horas previstas do dia como cumpridas; atestado num dia em que a pessoa bateu ponto não abona as horas que faltaram."];
   if(pend)notas.push(`${pend} dia(s) com marcação faltando ficaram fora do banco até serem resolvidos.`);
   if(!mesCheio)notas.push(`O período desta folha não é o período de referência inteiro (${refRotulo(ym)}): o banco anterior vai até ${brDate(addDaysIso(refIni(ym),-1))}.`);
   if(ym<c.inicio)notas.push("Este mês é anterior ao início do controle do banco de horas.");
@@ -163,7 +176,10 @@ function bindFech(){
   document.querySelectorAll("[data-ffecha]").forEach(b=>b.onclick=async()=>{
     const m=b.dataset.ffecha,p=+b.dataset.fp;
     if(!await askConfirm(p?`Ainda há ${p} pendência(s) de ponto em ${m.slice(5)}/${m.slice(0,4)}. Fechar mesmo assim?`:`Fechar o ponto de ${m.slice(5)}/${m.slice(0,4)}?`,"Fechar o mês"))return;
-    put("config","fech_"+m.replace("-",""),{fechado:true,em:new Date().toISOString(),por:ACC.uid||"",nome:(ACC.me&&ACC.me.name)||"",pend:p,hist:[...((fechDoc(m)||{}).hist||[]),{acao:"fechou",em:new Date().toISOString(),por:ACC.uid||""}]});
+    // guarda o saldo de cada pessoa: o banco de horas dos meses seguintes passa a usar esse número
+    const saldos=bhSaldosDoMes(m);
+    if(!saldos)return toast("Não deu para calcular o ponto deste mês, então ele não foi fechado. Confira a aba Ponto e tente de novo.",true);
+    put("config","fech_"+m.replace("-",""),{saldos,fechado:true,em:new Date().toISOString(),por:ACC.uid||"",nome:(ACC.me&&ACC.me.name)||"",pend:p,hist:[...((fechDoc(m)||{}).hist||[]),{acao:"fechou",em:new Date().toISOString(),por:ACC.uid||""}]});
     audit("fecha","fechou ponto "+m);toast("Mês fechado.");go("gp",true);
   });
   document.querySelectorAll("[data-freab]").forEach(b=>b.onclick=()=>{

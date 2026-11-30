@@ -92,8 +92,10 @@ function ppdCalcula(ini,fim){
 }
 // gera com o resultado R no lugar do POINT.result (as funções da folha leem dali) e devolve o que gerar
 function ppdComResultado(R,fn){const sv=POINT.result;POINT.result=R;try{return fn()}finally{POINT.result=sv}}
-const ppdArqNome=(u,ym,ext)=>`folha-ponto_${safe(u.nome)}_${ym}.${ext}`;
+const ppdArqNome=(u,ym,ext)=>`folha-ponto_${fpdfSlug(u.nome)}_${ym}.${ext}`;
 async function ppdBaixaExcel(u,D){
+  if(!folhaTemMarcacao(u))return toast("Sem marcações de ponto neste período: não há folha para baixar.",true);
+  if(!await folhaConfirmaPend([u]))return;
   try{
     if(typeof ExcelJS==="undefined")throw new Error("a biblioteca de planilha não carregou. Recarregue a página.");
     const R=ppdCalcula(D.ini,D.fim);
@@ -110,14 +112,16 @@ async function ppdMarcaEnviada(uid,info){
   BHCACHE.clear();
   const D=ppdDados(),u=D.U.find(x=>+x.uid===+uid);if(!u)return toast("Integrante não encontrado neste período.",true);
   const ig=u.ig||integByUid(u.uid)||{},ant=ppdEnvio(D.ym,u.uid);
-  const reg={em:new Date().toISOString(),por:(typeof f4Quem==="function"&&f4Quem())||"",mud:info.mud||0,arq:info.arq||"",de:D.ini,ate:D.fim,pend:u.pendencies.length,docId:null};
-  // guarda a folha final (PDF) no prontuário do integrante
+  const agora=new Date(),reg={em:agora.toISOString(),por:(typeof f4Quem==="function"&&f4Quem())||"",mud:info.mud||0,arq:info.arq||"",de:D.ini,ate:D.fim,pend:u.pendencies.length,docId:null,
+    // reenvio: a folha enviada antes continua no prontuário (pode ter sido assinada); aqui fica a lista das versões
+    anteriores:[...((ant&&ant.anteriores)||[]),...(ant&&ant.docId?[{docId:ant.docId,em:ant.em}]:[])]};
+  // guarda a folha final (PDF) no prontuário do integrante; quem não bateu ponto no período não tem folha
   let aviso="";
-  try{
+  if(!folhaTemMarcacao(u))aviso=" Sem marcações de ponto neste período: não há folha em PDF para guardar.";
+  else try{
     if(!ig.id)throw new Error("o integrante não tem cadastro");
-    const blob=await ppdPdfFinal(u,D);
-    reg.docId=await uploadDoc(ig.id,new File([blob],ppdArqNome(u,D.ym,"pdf"),{type:"application/pdf"}),"Folhas de ponto");
-    if(ant&&ant.docId&&S.docs&&S.docs[ant.docId])await removeDoc(S.docs[ant.docId],true);
+    const blob=await ppdPdfFinal(u,D),quando=isoDate(agora)+"_"+String(agora.getHours()).padStart(2,"0")+"h"+String(agora.getMinutes()).padStart(2,"0");
+    reg.docId=await uploadDoc(ig.id,new File([blob],ppdArqNome(u,D.ym+"_enviada-"+quando,"pdf"),{type:"application/pdf"}),"Folhas de ponto");
   }catch(e){console.error(e);aviso=" A folha em PDF não foi guardada no prontuário ("+(e&&e.message||e)+"); baixe e guarde à mão."}
   const doc=ppdEnvDoc(D.ym);
   put("config","pfolha_"+D.ym,{...strip(doc),pessoas:{...(doc.pessoas||{}),[String(u.uid)]:reg}});

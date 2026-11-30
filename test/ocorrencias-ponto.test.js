@@ -26,7 +26,7 @@ function calcula(S, ini, fim) {
     linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
     'const cfgG=()=>S.config.geral||{};const turnosList=()=>cfgG().turnos;',
     linha('087-planilha-do-ponto-edicao-em.js', /function prevManual.*\n/),
-    linha('010-ponto.js', /const POINT=.*\n/),
+    trecho('010-ponto.js', 'const POINT=', '/* ponto do período'),
     linha('010-ponto.js', /const foraDoContrato=.*\n/),
     trecho('010-ponto.js', 'function calcular(', '\nconst CLR'),
     `POINT.start=${JSON.stringify(ini)};POINT.end=${JSON.stringify(fim)};calcular(false);this.R=POINT.result;this.err=POINT.err;`

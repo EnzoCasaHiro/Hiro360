@@ -76,7 +76,8 @@ test('o PDF mostra exatamente os números da aba do integrante no XLSX', () => {
     assert.strictEqual(valorDe(ws, 'TOTAIS', cS), P.saldoMin, u.nome + ': saldo do período');
     assert.strictEqual(valorDe(ws, 'Banco de horas para o próximo período', cS), P.fimMin, u.nome + ': banco para o próximo período');
     assert.strictEqual(valorDe(ws, 'Banco de horas antes', cS), P.antMin, u.nome + ': banco anterior');
-    assert.strictEqual(valorDe(ws, 'Dias apurados', cP), P.t.apurados);
+    assert.strictEqual(valorDe(ws, 'Dias na escala', cP), P.t.apurados);
+    assert.strictEqual(valorDe(ws, 'Dias com registro', cP), P.t.comPonto);
     assert.strictEqual(P.linhas.length, u.rows.length);
   }
 });
