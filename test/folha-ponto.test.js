@@ -103,3 +103,20 @@ test('quem não tem nenhuma marcação no período não gera folha', () => {
   const ctx = contexto(), R = ctx.POINT.result;
   assert.deepStrictEqual([...R.users.map(ctx.f.folhaTemMarcacao)], [true, true, false]);
 });
+
+// desligamento ou admissão no meio do período: a folha diz até quando (ou desde quando) vale
+test('folha de quem foi desligado no período: período vai até o desligamento', () => {
+  const ctx = contexto(), R = ctx.POINT.result, u = { ...R.users[0], ig: { ...ana, desligamento: '2026-11-24', situacao: 'Desligado' } };
+  const P = ctx.f.fpdfPagina(u, R, { razao: 'Casa Teste Ltda' });
+  assert.strictEqual(P.periodo, '26/10/2026 a 24/11/2026 (desligamento)');
+});
+
+test('folha de quem foi admitido no período: período começa na admissão', () => {
+  const ctx = contexto(), R = ctx.POINT.result;
+  assert.strictEqual(ctx.f.fpdfPagina(R.users[2], R, { razao: 'Casa Teste Ltda' }).periodo, '20/11/2026 (admissão) a 25/11/2026');
+});
+
+test('folha de quem trabalhou o período inteiro: período de referência normal', () => {
+  const ctx = contexto(), R = ctx.POINT.result;
+  assert.strictEqual(ctx.f.fpdfPagina(R.users[0], R, { razao: 'Casa Teste Ltda' }).periodo, '26/10/2026 a 25/11/2026');
+});

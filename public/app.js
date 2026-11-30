@@ -2097,6 +2097,11 @@ function buildJornadasSheet(wb,R,maxP){
   xcCondicional(ws,`${colLetter(nC-1)}${hr+1}:${colLetter(nC-1)}${ult}`,`${colLetter(nC)}${hr+1}:${colLetter(nC)}${ult}`);
 }
 // dados de uma folha individual: a mesma fonte para a aba do XLSX e para o PDF da folha de ponto (nada é recalculado de outro jeito)
+// período impresso na folha: só o tempo de contrato dentro do período (admitido ou desligado no meio dele fica escrito)
+function folhaPeriodoTxt(ig,R){
+  const de=ig&&ig.admissao&&ig.admissao>R.start?ig.admissao:R.start,ate=ig&&ig.desligamento&&ig.desligamento<R.end?ig.desligamento:R.end;
+  return`${brDate(de)}${de!==R.start?" (admissão)":""} a ${brDate(ate)}${ate!==R.end?" (desligamento)":""}`;
+}
 const folhaTemMarcacao=u=>u.rows.some(r=>(r.marcas&&r.marcas.length)||(r.rawIntervals&&r.rawIntervals.length));
 function folhaEtiqueta(r){
   if(r.feriadoMin>0||(r.flags||[]).includes("trabalhou_feriado"))return"Feriado trabalhado";
@@ -2137,7 +2142,7 @@ function buildPersonSheet(wb,e,ig,u,maxP){
   const cel=(addr,v,font,fmt)=>{const c=ws.getCell(addr);c.value=v;c.font=font||ink;c.alignment={vertical:"middle"};if(fmt)c.numFmt=fmt;return c};
   const texto=(r,v,font,h,box)=>{if(box)for(let c=1;c<=nC;c++)ws.getCell(r,c).fill=xcFill(box);ws.mergeCells(`A${r}:${LC}${r}`);const c=cel("A"+r,v,font);c.alignment={vertical:"middle",wrapText:true};if(h)ws.getRow(r).height=h;return c};
   xcFaixa(ws,nC,"Folha de apuração de ponto",(e.razao||"Casa Hiro")+(e.cnpj?" · CNPJ "+xcCnpj(e.cnpj):""));
-  const per=`${brDate(R.start)} a ${brDate(R.end)}`+(R.start===refIni(ym)?` (referência ${ym.slice(5)}/${ym.slice(0,4)}: do dia 26 ao dia 25)`:"");
+  const per=folhaPeriodoTxt(ig,R)+(R.start===refIni(ym)?` (referência ${ym.slice(5)}/${ym.slice(0,4)}: do dia 26 ao dia 25)`:"");
   const ident=[["Integrante",nomeInteg(ig)],["CPF",ig.cpf||"—"],["Cargo",ig.cargo||"—"],["Departamento",ig.depto||"Outro"],["Admissão",ig.admissao?brDate(ig.admissao):"—"],["Nº no relógio",u.uid!=null?String(u.uid):"—"],["Escala",escalaDaFolha(u,R).texto],["Período",per]];
   let r=4;ident.forEach(([k,v],i)=>{xcRotulo(ws,"A"+r,k,8);for(let c=2;c<=nC;c++)xcCel(ws.getCell(r,c));ws.mergeCells(`B${r}:${LC}${r}`);
     const c=ws.getCell("B"+r);c.value=v;xcCel(c,XC.branco,i===0?{size:13,bold:true,color:{argb:XC.esc}}:null);ws.getRow(r).height=i===0?24:18;r++});
@@ -18365,7 +18370,7 @@ function fpdfPagina(u,R,e){
   const D=folhaDados(u,R),ig=u.ig||{},ym=refYm(R.end),fb=D.fb,maxP=Math.max(2,...D.rows.map(r=>r.pares.length));
   const alerta=fb.notas.find(t=>/negativo acima/i.test(t))||"",outras=fb.notas.filter(t=>t!==alerta);
   return{nome:nomeInteg(ig)||u.nome,cargo:[ig.cargo,ig.depto].filter(Boolean).join(" · ")||"—",cpf:ig.cpf||"—",admissao:ig.admissao?brDate(ig.admissao):"—",
-    relogio:u.uid!=null?String(u.uid):"—",escala:escalaDaFolha(u,R).texto,ym,ref:ym.slice(5)+"/"+ym.slice(0,4),periodo:`${brDate(R.start)} a ${brDate(R.end)}`,
+    relogio:u.uid!=null?String(u.uid):"—",escala:escalaDaFolha(u,R).texto,ym,ref:ym.slice(5)+"/"+ym.slice(0,4),periodo:folhaPeriodoTxt(ig,R),
     empresa:(e.razao||"Casa Hiro")+(e.cnpj?" · CNPJ "+fpdfCnpj(e.cnpj):""),razao:e.razao||"Casa Hiro",cnpj:fpdfCnpj(e.cnpj),maxP,
     linhas:D.rows.map(r=>{const p=[];for(let k=0;k<maxP;k++){const iv=r.pares[k]||[];p.push(fpdfHora(iv[0]),fpdfHora(iv[1]))}
       return{data:brDate(r.day).slice(0,5),dia:r.dia==="sab"?"sáb":r.dia,fds:r.fds,pares:p,ajuste:r.ajuste?(r.ajuste>0?"+":"")+r.ajuste+" min":"·",trab:fpdfHm(r.worked),prev:fpdfHm(r.expected),saldo:fpdfHm(r.saldo,true),saldoMin:r.saldo,etq:r.etq,texto:r.texto}}),
