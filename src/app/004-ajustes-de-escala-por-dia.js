@@ -24,8 +24,44 @@ function escalaDia(ig,iso){
     return{on:!!t,turno:t,ajuste:aj};
   }
   const g=igNaData(ig,iso);
-  return{on:!!g.turno&&scheduledOn(g,iso),turno:g.turno?+g.turno:null,ajuste:null};
+  if(!g.turno)return{on:false,turno:null,ajuste:null};
+  // 12x36: os plantões seguem as batidas (dia sim, dia não); o cadastro só vale quando as batidas não dizem nada
+  const f=eh1236(g)?fase1236(ig,g,iso):null;
+  return{on:f!=null?f:scheduledOn(g,iso),turno:+g.turno,ajuste:null,...(f!=null?{pelasBatidas:true}:{})};
 }
+/* Dias em que a pessoa começou um plantão: batida perto da hora de entrada do turno (até 3h antes ou depois).
+   A saída do plantão (12h depois) não conta, senão o plantão noturno marcaria os dois dias. */
+let PLANT_IDX=null;
+function plantaoDias(ig,g){
+  if(!ig||ig.uid==null||ig.uid==="")return[];
+  if(!PLANT_IDX||Date.now()-PLANT_IDX.em>3000||PLANT_IDX.src!==S.marcacoes){
+    const por=new Map();Object.values(S.marcacoes||{}).forEach(m=>{if(!m||m.removida||!m.ts)return;const k=+m.uid,ts=String(m.ts);
+      if(!por.has(k))por.set(k,[]);por.get(k).push([ts.slice(0,10),+ts.slice(11,13)*60+ +ts.slice(14,16)])});
+    PLANT_IDX={em:Date.now(),src:S.marcacoes,por,dias:new Map()};
+  }
+  const t=turnosList().find(x=>String(x.no)===String((g||ig).turno));if(!t)return[];
+  const ents=[t.texto,...Object.values(t.dias||{})].map(s=>/(\d{1,2}):(\d{2})/.exec(s||"")).filter(Boolean).map(m=>+m[1]*60+ +m[2]);
+  if(!ents.length)return[];
+  const k=+ig.uid+"|"+ents.join(",");if(PLANT_IDX.dias.has(k))return PLANT_IDX.dias.get(k);
+  const set=new Set();(PLANT_IDX.por.get(+ig.uid)||[]).forEach(([d,min])=>{if(ents.some(e=>{const x=Math.abs(min-e);return Math.min(x,1440-x)<=180}))set.add(d)});
+  const l=[...set].sort();PLANT_IDX.dias.set(k,l);return l;
+}
+// parte de um conjunto de dias que caem "no mesmo lado" da alternância de `iso`: true/false quando um lado domina, null quando não dá para saber
+function ladoDominante(dias,iso){
+  const c=[0,0];dias.forEach(d=>c[((daysBetweenIso(iso,d)%2)+2)%2]++);
+  if(c[0]>=3&&c[0]>=3*c[1])return true;if(c[1]>=3&&c[1]>=3*c[0])return false;return null;
+}
+// 12x36: em `iso` é dia de plantão? Olha os plantões batidos 3 semanas antes e depois; sem data do ciclo no cadastro,
+// usa os últimos plantões batidos. Volta null quando as batidas não decidem (aí vale o cadastro).
+function fase1236(ig,g,iso){
+  const dias=plantaoDias(ig,g);if(!dias.length)return null;
+  const a=addDaysIso(iso,-21),b=addDaysIso(iso,21);
+  const r=ladoDominante(dias.filter(d=>d>=a&&d<=b),iso);if(r!=null)return r;
+  if(g.escalaModo==="ciclo"&&!g.cicloInicio){const u=dias[dias.length-1];return ladoDominante(dias.filter(d=>d>=addDaysIso(u,-42)),iso)}
+  return null;
+}
+// data de um plantão pelas batidas, para preencher o ciclo 12x36 que está sem data
+function inicio1236(ig){const d=plantaoDias(ig,ig);if(!d.length)return"";const u=d[d.length-1];return ladoDominante(d.filter(x=>x>=addDaysIso(u,-42)),u)?u:""}
 // escala que valia antes de uma mudança (ex.: 44h semanais até 22/10, depois 12x36): ig.escalaHist=[{ate,turno,escalaModo,dias,cicloTrab,cicloFolga,cicloInicio}]
 const ESC_CAMPOS=["turno","escalaModo","dias","cicloTrab","cicloFolga","cicloInicio"];
 function igNaData(ig,iso){
@@ -49,6 +85,8 @@ function escalaNome(g){
 // trechos do período com a mesma escala, para a folha de ponto mostrar as duas quando houve mudança
 function escalasPeriodo(ig,de,ate){
   const out=[];if(!ig||!de||!ate)return out;
+  // só o tempo em que a pessoa trabalhou na casa: da admissão ao desligamento
+  if(ig.admissao&&ig.admissao>de)de=ig.admissao;if(ig.desligamento&&ig.desligamento<ate)ate=ig.desligamento;
   for(let d=de;d<=ate;d=addDaysIso(d,1)){const n=escalaNome(igNaData(ig,d)),u=out[out.length-1];if(u&&u.nome===n)u.ate=d;else out.push({nome:n,de:d,ate:d})}
   return out;
 }

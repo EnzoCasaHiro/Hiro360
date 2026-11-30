@@ -14,6 +14,7 @@ function tela(S) {
   vm.runInContext([
     ler('002-motor-de-ponto-mantido.js'),
     ler('004-ajustes-de-escala-por-dia.js'),
+    linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
     linha('013-prontuario.js', /const cadRelogio=.*\n/),
     linha('009-turnos-integrantes.js', /const integByUid=.*\n/),
     'this.f={escalaDia,integByUid};'

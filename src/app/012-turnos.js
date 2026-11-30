@@ -196,7 +196,7 @@ function modoFields(i){
     const dm=WD[pyWeekday(i.cicloInicio||isoDate(new Date()))];
     return `<div class="cicline">Trabalha <span class="stepwrap"><input type="number" min="1" data-e="cicloTrab" value="${i.cicloTrab||1}" title="Dias trabalhados seguidos"></span> dia(s), depois folga <span class="stepwrap"><input type="number" min="0" data-e="cicloFolga" value="${i.cicloFolga??1}" title="Dias de folga seguidos"></span> dia(s).</div>
      <div class="cicline" style="margin-top:6px">Uma data em que trabalhou: <input type="date" data-e="cicloInicio" value="${i.cicloInicio||""}"> <button type="button" class="b sec sm" data-preset1212="${i.id}">12×36</button> <button type="button" class="b sec sm" data-preset61="${i.id}">6×1</button></div>
-     <div class="sub" style="margin-top:6px">${i.cicloInicio?`Ex.: ${brDate(i.cicloInicio)} (${dm}) foi dia trabalhado.`:"Escolha qualquer data marcada como dia trabalhado para calibrar o ciclo."}</div>`;
+     <div class="sub" style="margin-top:6px">${i.cicloInicio?`Ex.: ${brDate(i.cicloInicio)} (${dm}) foi dia trabalhado.`:"Escolha qualquer data marcada como dia trabalhado para calibrar o ciclo."}${eh1236(i)?" Na 12x36 o ponto segue os plantões batidos no relógio (dia sim, dia não); esta data só vale quando não há batidas.":""}</div>`;
   }
   if(modo==="par"||modo==="impar")return `<div class="sub">Trabalha automaticamente nos dias <b>${modo==="par"?"pares (2, 4, 6…)":"ímpares (1, 3, 5…)"}</b> do mês.</div>`;
   return `<div class="daypicker">${WD.map((d,k)=>`<button type="button" class="daypill ${(i.dias||[0,1,2,3,4]).includes(k)?"on":""}" data-day="${k}" title="${["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"][k]}">${d}</button>`).join("")}</div>`;
@@ -271,7 +271,7 @@ function bindTurnos(){
     tr.querySelectorAll("[data-e=cicloTrab],[data-e=cicloFolga],[data-e=cicloInicio]").forEach(el=>el.onchange=()=>{save();toast("Escala atualizada.")});
     tr.querySelectorAll(".daypill").forEach(b=>b.onclick=()=>{b.classList.toggle("on");save();toast("Escala atualizada.")});
     const p1=tr.querySelector("[data-preset1212]"),p2=tr.querySelector("[data-preset61]");
-    if(p1)p1.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=1;tr.querySelector("[data-e=cicloFolga]").value=1;save();toast("Ciclo 12×36 aplicado.");go("turnos",true)};
+    if(p1)p1.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=1;tr.querySelector("[data-e=cicloFolga]").value=1;{const ci=tr.querySelector("[data-e=cicloInicio]"),ig=S.integrantes[tr.dataset.id];if(ci&&!ci.value&&ig)ci.value=inicio1236({...ig,turno:tr.querySelector("[data-e=turno]").value})}save();toast("Ciclo 12×36 aplicado.");go("turnos",true)};
     if(p2)p2.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=6;tr.querySelector("[data-e=cicloFolga]").value=1;save();toast("Ciclo 6×1 aplicado.");go("turnos",true)};
   });
 }

@@ -38,3 +38,70 @@ test('sem previsto lançado à mão: continua a escala do cadastro', () => {
   assert.strictEqual(e.texto, 'DO CADASTRO');
   assert.strictEqual(e.min, 54 * 60);
 });
+
+// escala de cada trecho do período: só a partir da admissão (e até o desligamento)
+function ctxPeriodo() {
+  const c = { igNaData: (g, d) => d <= '2026-10-20' ? { nome: 'ANTIGA' } : { nome: 'ATUAL' }, escalaNome: g => g.nome, brDate: s => s.split('-').reverse().join('/') };
+  vm.createContext(c);
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('004-ajustes-de-escala-por-dia.js', '// trechos do período', '// escala que de fato valeu'),
+    trecho('004-ajustes-de-escala-por-dia.js', 'function escalasTexto(', '\n}\n') + '\n}', 'this.f={escalasPeriodo,escalasTexto};'].join('\n'), c);
+  return c.f;
+}
+
+test('escala da folha começa na admissão: nada antes de a pessoa entrar', () => {
+  const f = ctxPeriodo();
+  const l = f.escalasPeriodo({ admissao: '2026-10-20' }, '2026-09-26', '2026-10-25');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(l.map(x => [x.nome, x.de, x.ate]))), [['ANTIGA', '2026-10-20', '2026-10-20'], ['ATUAL', '2026-10-21', '2026-10-25']]);
+});
+
+test('escala da folha termina no desligamento', () => {
+  const f = ctxPeriodo();
+  const l = f.escalasPeriodo({ desligamento: '2026-10-10' }, '2026-09-26', '2026-10-25');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(l.map(x => [x.nome, x.de, x.ate]))), [['ANTIGA', '2026-09-26', '2026-10-10']]);
+});
+
+test('admitida depois do período: escala aparece como "—"', () => {
+  const f = ctxPeriodo();
+  assert.strictEqual(f.escalasTexto({ admissao: '2026-11-01' }, '2026-09-26', '2026-10-25'), '—');
+});
+
+// 12x36: os plantões saem das batidas (dia sim, dia não), mesmo com o ciclo sem data ou nos dias pares/ímpares
+function ctx1236(batidas) {
+  const marcacoes = {}; batidas.forEach((ts, k) => { marcacoes['m' + k] = { uid: 2, ts }; });
+  const c = { S: { marcacoes }, igNaData: g => g, ajusteDe: () => null, Date,
+    turnosList: () => [{ no: 2, texto: '07:00-19:00', dias: {} }, { no: 5, texto: '19:00-07:00', dias: {} }] };
+  vm.createContext(c);
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
+    trecho('004-ajustes-de-escala-por-dia.js', '// diz se o integrante trabalha', '// escala que valia antes'), 'this.f={escalaDia,inicio1236};'].join('\n'), c);
+  return c.f;
+}
+const diasDe = (de, ate) => { const l = []; for (let d = new Date(de + 'T12:00:00'); d <= new Date(ate + 'T12:00:00'); d.setDate(d.getDate() + 1)) l.push(d.toISOString().slice(0, 10)); return l; };
+// plantões de 27/10 a 24/11, dia sim, dia não (passa pelo dia 31), com uma falta em 06/11
+const plantoes = diasDe('2026-10-27', '2026-11-24').filter((d, k) => k % 2 === 0 && d !== '2026-11-06');
+const diurno = plantoes.flatMap(d => [d + 'T06:58:00', d + 'T19:05:00']);
+
+test('12x36 sem data no ciclo: folga nos dias sem plantão, não 9h todo dia', () => {
+  const f = ctx1236(diurno), ig = { id: 'v', uid: 2, turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1, cicloInicio: '' };
+  diasDe('2026-10-27', '2026-11-25').forEach((d, k) => assert.strictEqual(f.escalaDia(ig, d).on, k % 2 === 0, d));
+  assert.strictEqual(f.escalaDia(ig, '2026-11-06').on, true, 'falta continua sendo dia de plantão');
+  assert.strictEqual(f.inicio1236(ig), '2026-11-24');
+});
+
+test('12x36 em dias ímpares: depois do dia 31 segue as batidas', () => {
+  const f = ctx1236(diurno), ig = { id: 'w', uid: 2, turno: 2, escalaModo: 'impar' };
+  assert.strictEqual(f.escalaDia(ig, '2026-11-01').on, false);
+  assert.strictEqual(f.escalaDia(ig, '2026-11-02').on, true);
+  assert.strictEqual(f.escalaDia(ig, '2026-11-25').on, false);
+});
+
+test('12x36 noturno: a saída de manhã não marca o dia seguinte como plantão', () => {
+  const f = ctx1236(plantoes.flatMap(d => [d + 'T18:55:00', diasDe(d, '2026-12-31')[1] + 'T07:02:00'])), ig = { id: 'n', uid: 2, turno: 5, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1 };
+  assert.strictEqual(f.escalaDia(ig, '2026-11-02').on, true);
+  assert.strictEqual(f.escalaDia(ig, '2026-11-03').on, false);
+});
+
+test('12x36 sem batidas: vale o ciclo do cadastro', () => {
+  const f = ctx1236([]), ig = { id: 'x', uid: 2, turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1, cicloInicio: '2026-11-01' };
+  assert.strictEqual(f.escalaDia(ig, '2026-11-01').on, true);
+  assert.strictEqual(f.escalaDia(ig, '2026-11-02').on, false);
+});
