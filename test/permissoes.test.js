@@ -144,3 +144,88 @@ test('mês fechado (config/fech_): só gestão de pessoas grava; ponto e contado
   assert.equal(perm.podeLer(await c('cont'), 'config/fech_202611', {}), true);
   assert.equal(perm.podeLer(await c('fin'), 'config/fech_202611', {}), false);
 });
+
+test('cuidador(a): consulta residentes e prontuário e registra o plantão, sem editar cadastros', async () => {
+  const c = await ctx({ 'acessos/u_ana': { perfil: 'cuidador', ativo: true } }, ana);
+  assert.equal(perm.temPerfil(c), true);
+  assert.equal(c.perfil.mods.res, 1); // ficha do residente só em consulta
+  assert.equal(c.perfil.mods.pres, 1); // prontuário só em consulta
+  assert.equal(c.perfil.mods.cuid, 2); // registra medicação, evolução, sinais vitais e rotina
+  assert.equal(c.perfil.pii, 0);
+  assert.equal(perm.podeLer(c, 'config/residentes', {}), true);
+  assert.equal(perm.podeGravar(c, 'medreg/x'), true);
+  assert.equal(perm.podeGravar(c, 'config/evo_2026'), true);
+  assert.equal(perm.podeGravar(c, 'config/x_m_pres'), true);
+  assert.equal(perm.podeLer(c, 'config/fin_2026', {}), false);
+  assert.equal(perm.podeGravar(c, 'integrantes/x'), false);
+  assert.equal(perm.podeGravar(c, 'config/x_m_admres'), false);
+});
+
+test('cuidador(a) no servidor: não apaga, só acrescenta registros e no cadastro só mexe no estoque do remédio', async () => {
+  const c = await ctx({ 'acessos/u_ana': { perfil: 'cuidador', ativo: true } }, ana);
+  const enf = await ctx({ 'acessos/u_ana': { perfil: 'enf', ativo: true } }, ana);
+  for (const p of ['config/residentes', 'config/evo_2026', 'config/x_m_pres', 'config/x_m_res', 'config/x_foto_r1']) {
+    assert.equal(perm.podeGravar(c, p, true), false, 'apagar ' + p);
+    assert.equal(perm.podeGravar(enf, p, true), true, 'enfermagem continua podendo ' + p);
+  }
+  assert.equal(perm.podeGravar(c, 'config/x_m_res'), false); // contatos, SUS e religião do residente
+  assert.equal(perm.podeGravar(c, 'config/x_foto_r1'), false); // foto que identifica o residente
+  // evolução: o novo entra, o antigo não muda nem some
+  const evoAnt = { itens: [{ id: 'e1', texto: 'original' }, { id: 'e2', texto: 'outro' }] };
+  const evoNovo = { itens: [{ id: 'e1', texto: 'ALTERADO' }, { id: 'e3', texto: 'novo' }] };
+  assert.deepEqual(perm.preserva(c, 'config/evo_2026', evoNovo, evoAnt).itens, [{ id: 'e1', texto: 'original' }, { id: 'e2', texto: 'outro' }, { id: 'e3', texto: 'novo' }]);
+  // prontuário: sinais vitais novos entram; receitas e fichas não mudam
+  const presAnt = { vitais: [{ id: 'v1', pa: '12x8' }], receitas: [{ id: 'r1', med: 'A' }], dieta: { r1: { cons: 'Pastosa' } } };
+  const presNovo = { vitais: [{ id: 'v2', pa: '13x8' }], receitas: [], dieta: { r1: { cons: 'Normal' } } };
+  const p = perm.preserva(c, 'config/x_m_pres', presNovo, presAnt);
+  assert.deepEqual(p.vitais.map(x => x.id), ['v1', 'v2']);
+  assert.deepEqual(p.receitas, [{ id: 'r1', med: 'A' }]);
+  assert.deepEqual(p.dieta, { r1: { cons: 'Pastosa' } });
+  // cadastro: só o estoque dos remédios que já existem
+  const resAnt = { itens: [{ id: 'r1', nome: 'Maria', alergias: 'dipirona', meds: [{ id: 'm1', nome: 'X', dose: '1', estoque: 10 }] }] };
+  const resNovo = { itens: [{ id: 'r1', nome: 'Outro nome', alergias: '', meds: [{ id: 'm1', nome: 'X', dose: '9', estoque: 9 }, { id: 'm2', nome: 'Y' }] }, { id: 'r2', nome: 'Novo' }] };
+  assert.deepEqual(perm.preserva(c, 'config/residentes', resNovo, resAnt).itens, [{ id: 'r1', nome: 'Maria', alergias: 'dipirona', meds: [{ id: 'm1', nome: 'X', dose: '1', estoque: 9 }] }]);
+  // quem edita o prontuário (enfermagem) continua gravando normalmente
+  assert.deepEqual(perm.preserva(enf, 'config/evo_2026', evoNovo, evoAnt), evoNovo);
+});
+
+test('cuidador(a): estoque só muda de 1 em 1 e só nas listas do plantão; ids repetidos não entram', async () => {
+  const c = await ctx({ 'acessos/u_ana': { perfil: 'cuidador', ativo: true } }, ana);
+  const ant = { itens: [{ id: 'r1', meds: [{ id: 'a', estoque: 10 }, { id: 'b', estoque: 30 }, { id: 'c', estoque: 5 }] }] };
+  const novo = { itens: [{ id: 'r1', meds: [{ id: 'a', estoque: 9 }, { id: 'b', estoque: 0 }, { id: 'c', estoque: '<b>x</b>' }] }] };
+  assert.deepEqual(perm.preserva(c, 'config/residentes', novo, ant).itens[0].meds.map(m => m.estoque), [9, 30, 5]);
+  const p = perm.preserva(c, 'config/x_m_pres', { vitais: [{ id: 'v1' }, { id: 'v1' }, { id: 7 }], receitas: [{ id: 'r9' }], nova: [{ id: 'z' }] }, { vitais: [] });
+  assert.deepEqual(p.vitais, [{ id: 'v1' }]);
+  assert.equal(p.receitas, undefined);
+  assert.equal(p.nova, undefined);
+  assert.deepEqual(perm.preserva(c, 'config/evo_2026', { itens: [{ id: 'e1' }], outra: [{ id: 'q' }] }, null), { itens: [{ id: 'e1' }] });
+});
+
+test('passagem de plantão (plantao): cuidador(a) escreve recado novo, mas não altera nem apaga; enfermagem pode', async () => {
+  const c = await ctx({ 'acessos/u_ana': { perfil: 'cuidador', ativo: true } }, ana);
+  const enf = await ctx({ 'acessos/u_ana': { perfil: 'enf', ativo: true } }, ana);
+  const fin = await ctx({ 'acessos/u_ana': { perfil: 'fin', ativo: true } }, ana);
+  assert.equal(perm.podeGravar(c, 'plantao/p1'), true);
+  assert.equal(perm.podeLer(c, 'plantao/p1', {}), true);
+  assert.equal(perm.podeGravar(c, 'plantao/p1', true), false, 'cuidador(a) não apaga recado');
+  assert.equal(perm.podeGravar(enf, 'plantao/p1', true), true);
+  assert.equal(perm.podeGravar(fin, 'plantao/p1'), false, 'financeiro não grava');
+  assert.equal(perm.podeLer(fin, 'plantao/p1', {}), false, 'financeiro não lê');
+  const antigo = { turno: '2026-12-11_D', texto: 'original', por: 'Bia', em: '2026-12-11T10:00:00.000Z' }, novo = { turno: '2026-12-11_D', texto: 'ALTERADO', por: 'Ana' };
+  assert.deepEqual(perm.preserva(c, 'plantao/p1', novo, antigo), antigo, 'recado salvo não muda');
+  assert.equal(perm.preserva(c, 'plantao/p2', novo, null).texto, 'ALTERADO', 'recado novo entra');
+  assert.deepEqual(perm.preserva(enf, 'plantao/p1', novo, antigo), { ...antigo, texto: 'ALTERADO' }, 'enfermagem corrige o texto; autor e hora ficam');
+});
+
+test('passagem de plantão: o servidor confere o formato do recado e preenche autor e hora', async () => {
+  const c = await perm.contexto(dbFalso({ 'acessos/u_ana': { perfil: 'cuidador', ativo: true } }), { ...ana, name: 'Ana Cuidadora' });
+  const r = perm.preserva(c, 'plantao/p9', { turno: '2026-12-11_D', texto: 'x'.repeat(5000), por: 'Outra Pessoa', em: 123, lixo: { a: 1 } }, null);
+  assert.equal(r.turno, '2026-12-11_D');
+  assert.equal(r.texto.length, 2000);
+  assert.equal(r.por, 'Ana Cuidadora', 'autor é sempre a conta logada');
+  assert.equal(typeof r.em, 'string');
+  assert.ok(!isNaN(Date.parse(r.em)));
+  assert.equal(r.lixo, undefined);
+  assert.equal(perm.preserva(c, 'plantao/p8', { turno: '../x', texto: 5 }, null).turno, '');
+  assert.equal(perm.preserva(c, 'plantao/p8', { turno: '../x', texto: 5 }, null).texto, '');
+});

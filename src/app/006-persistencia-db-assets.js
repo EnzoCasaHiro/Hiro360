@@ -2,10 +2,10 @@
 const RT={db:null,assets:null,dl:null,user:null,sample:null,ready:false};
 const S={integrantes:{},docs:{},ocorr:{},config:{},marcacoes:{},acessos:{},perfis:{},pedidos:{},nfarq:{},links:{}};
 const DEF_TURNOS=[{no:1,nome:"Manhã e tarde com intervalo",texto:"08:00-12:00, 13:30-17:30"},{no:2,nome:"Diurno corrido",texto:"08:00-17:00"},{no:3,nome:"Noturno 12x36",texto:"19:00-07:00"}];
-const DEF_EMP={razao:"Casa Hiro Residencial Sênior e Serviços de Saúde",cnpj:"",endereco:"R. Santos Dumont, 140 - Centro, Caraguatatuba - SP",telefone:"(12) 2122-5927",email:"contato@casahiro.com.br",site:"https://casahiro.com.br/"};
+const DEF_EMP={razao:"Casa Hiro Residencial Sênior e Serviços de Saúde LTDA",fantasia:"Casa Hiro Residencial Sênior e Serviços de Saúde",cnpj:"65.923.210/0001-05",cnes:"",tipoEst:"Instituição de Longa Permanência para Idosos (ILPI)",cep:"",logradouro:"Rua Santos Dumont",numero:"140",bairro:"Centro",cidade:"Caraguatatuba",uf:"SP",endereco:"Rua Santos Dumont, 140 - Centro - Caraguatatuba - SP",telefone:"(12) 2122-5927",telefone2:"(12) 98157-1608",email:"contato@casahiro.com.br",site:"https://casahiro.com.br/",tolAtraso:30};
 const cfgG=()=>S.config.geral||{};
 const turnosList=()=>cfgG().turnos||DEF_TURNOS;
-const empresa=()=>({...DEF_EMP,...(cfgG().empresa||{})});
+const empresa=()=>{const o={...DEF_EMP};Object.entries(cfgG().empresa||{}).forEach(([k,v])=>{if(v!==""&&v!=null)o[k]=v});return o}; // campo salvo em branco fica com o padrão
 let refreshT=null;
 function refresh(){clearTimeout(refreshT);refreshT=setTimeout(()=>{const a=document.activeElement;if(a&&$("view").contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;go(ROUTE,true)},120)}
 function put(col,id,obj){

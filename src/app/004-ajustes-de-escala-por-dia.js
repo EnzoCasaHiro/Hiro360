@@ -82,6 +82,16 @@ function escalaNome(g){
   const dias=(g.dias||[0,1,2,3,4]).slice().sort(),min=escalaMinSemana(g);
   return(min?String(Math.round(min/6)/10).replace(".",",")+"h semanais":"Semanal")+" ("+dias.map(w=>WD_FULL[w].slice(0,3)).join(", ")+")";
 }
+// 12x36 com turno que não é de plantão (ex.: 9h de segunda a quinta): o previsto de cada plantão sai com as horas do
+// turno e a pessoa fica devendo horas que não deve. Plantão de 12x36 tem de 10h a 13h (12h, ou 11h com 1h de intervalo).
+function aviso1236Turno(g){
+  if(!g||!g.turno||!eh1236(g))return null;
+  const t=turnosList().find(x=>String(x.no)===String(g.turno));if(!t)return null;
+  const mins=[0,1,2,3,4,5,6].map(w=>{const r=shiftSummary((t.dias&&t.dias[w])||t.texto);return r?r.min:0});
+  if(Math.min(...mins)>=600&&Math.max(...mins)<=780)return null;
+  const h=m=>Math.floor(m/60)+"h"+(m%60?String(m%60).padStart(2,"0"):""),hs=[...new Set(mins)].sort((a,b)=>b-a).map(h);
+  return`A escala é 12x36, mas o turno ${t.no}${t.nome?" ("+t.nome+")":""} tem ${hs.length>1?hs.join(" ou ")+" conforme o dia":hs[0]}: o previsto de cada plantão sai com essas horas e o saldo fica errado. Um plantão de 12x36 tem 12h (ou 11h com 1h de intervalo): escolha ou crie um turno de plantão.`;
+}
 // trechos do período com a mesma escala, para a folha de ponto mostrar as duas quando houve mudança
 function escalasPeriodo(ig,de,ate){
   const out=[];if(!ig||!de||!ate)return out;
@@ -268,7 +278,8 @@ function pairPunches(punches,schedule,cfg,holidays,until){
     const endsOn=noturno?isoDate(per[per.length-1][1]):d;
     const ps=(buckets.get(d)||[]).sort((a,b)=>a.ts-b.ts);
     if(!ps.length){
-      if(holidays.has(d))journeys.push(newJourney(d,FERIADO,sh.no,{expectedMin:0}));
+      // feriado sem batida: dia de feriado (sem previsto), exceto quando o feriado é dia normal da escala (12x36)
+      if(holidays.has(d)&&!(cfg.feriadoNormal&&cfg.feriadoNormal.has(d)))journeys.push(newJourney(d,FERIADO,sh.no,{expectedMin:0}));
       else{journeys.push(newJourney(d,FALTA,sh.no,{expectedMin,turnoNoturno:noturno,endsOn,flags:["justificar"]}));pend.push({day:d,kind:"falta",detail:"sem marcações em dia escalado"})}
       continue;
     }

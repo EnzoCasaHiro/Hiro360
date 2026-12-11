@@ -76,23 +76,70 @@ xmReg("pres","hidrico","Sinais e medidas","Balanço hídrico",xpHid,()=>{});
 const xpComp=xmRegistro({mod:"pres",key:"comport",res:true,titulo:"Comportamento e agitação",novo:"Registrar comportamento",campos:[{k:"data",l:"Data",t:"date",d:xpHoje},{k:"hora",l:"Hora",t:"time",d:xpAgora},{k:"tipo",l:"Tipo",t:"select",opts:["Agitação","Agressividade verbal","Agressividade física","Deambulação sem rumo","Choro frequente","Apatia","Delírio ou alucinação","Tentativa de sair da casa","Outro"]},{k:"gat",l:"Possível gatilho"},{k:"med",l:"O que ajudou"},{k:"obs",l:"Descrição",t:"textarea"}],cols:[[x=>brDate(x.data)+" "+(x.hora||""),"Quando","n"],[x=>f6Esc(x.tipo),"Tipo"],[x=>f6Esc(x.gat||""),"Gatilho"],[x=>f6Esc(x.med||""),"Ajudou"]]});
 xmReg("pres","comport","Sinais e medidas","Comportamento",xpComp,()=>{});
 /* ---------- escalas clínicas (42, 43, 57, 58, 59) ---------- */
+const XP_MNA_TRI=[["Nos últimos 3 meses, comeu menos por falta de apetite, problema digestivo ou dificuldade para mastigar ou engolir?",[[0,"Diminuição grave"],[1,"Diminuição moderada"],[2,"Sem diminuição"]]],
+  ["Perda de peso nos últimos 3 meses",[[0,"Mais de 3 kg"],[1,"Não sabe informar"],[2,"Entre 1 e 3 kg"],[3,"Sem perda de peso"]]],
+  ["Mobilidade",[[0,"Restrito(a) ao leito ou à cadeira de rodas"],[1,"Anda, mas não consegue sair de casa"],[2,"Normal"]]],
+  ["Passou por estresse psicológico ou doença aguda nos últimos 3 meses?",[[0,"Sim"],[2,"Não"]]],
+  ["Problemas neuropsicológicos",[[0,"Demência ou depressão graves"],[1,"Demência leve"],[2,"Sem problemas"]]],
+  ["IMC (peso ÷ altura²) — sem IMC, use a panturrilha",[[0,"IMC menor que 19"],[1,"IMC 19 a menos de 21"],[2,"IMC 21 a menos de 23"],[3,"IMC 23 ou mais"],[0,"Sem IMC: panturrilha menor que 31 cm"],[3,"Sem IMC: panturrilha 31 cm ou mais"]]]];
 const XP_ESC={
   braden:{nome:"Braden (risco de lesão por pressão)",itens:[["Percepção sensorial",[[1,"Totalmente limitada"],[2,"Muito limitada"],[3,"Levemente limitada"],[4,"Nenhuma limitação"]]],["Umidade da pele",[[1,"Completamente molhada"],[2,"Muito molhada"],[3,"Ocasionalmente molhada"],[4,"Raramente molhada"]]],["Atividade",[[1,"Acamado"],[2,"Confinado à cadeira"],[3,"Anda ocasionalmente"],[4,"Anda com frequência"]]],["Mobilidade",[[1,"Totalmente imóvel"],[2,"Bastante limitada"],[3,"Levemente limitada"],[4,"Sem limitações"]]],["Nutrição",[[1,"Muito pobre"],[2,"Provavelmente inadequada"],[3,"Adequada"],[4,"Excelente"]]],["Fricção e cisalhamento",[[1,"Problema"],[2,"Problema potencial"],[3,"Nenhum problema aparente"]]]],cl:s=>s<=9?["Risco muito alto",3]:s<=12?["Risco alto",3]:s<=14?["Risco moderado",2]:s<=18?["Risco baixo",1]:["Sem risco",0]},
   downton:{nome:"Downton (risco de queda)",itens:[["Quedas anteriores",[[0,"Não"],[1,"Sim"]]],["Classes de medicamentos de risco em uso (sedativos, diuréticos, anti-hipertensivos, antiparkinsonianos, antidepressivos, outros)",[[0,"Nenhuma"],[1,"1 classe"],[2,"2 classes"],[3,"3 ou mais classes"]]],["Déficit sensorial (visão, audição, membros)",[[0,"Nenhum"],[1,"Um tipo"],[2,"Dois ou mais"]]],["Estado mental",[[0,"Orientado"],[1,"Confuso"]]],["Marcha",[[0,"Normal"],[1,"Segura com ajuda"],[1,"Insegura"],[1,"Impossível"]]],["Idade de 69 anos ou mais",[[0,"Não"],[1,"Sim"]]]],cl:s=>s>=3?["Alto risco de queda",3]:["Baixo risco de queda",0]},
   katz:{nome:"Katz (atividades básicas de vida diária)",itens:["Banho","Vestir-se","Uso do banheiro","Transferência (cama/cadeira)","Continência","Alimentação"].map(t=>[t,[[1,"Independente"],[0,"Precisa de ajuda"]]]),cl:s=>s===6?["Independente",0]:s>=4?["Dependência leve a moderada",1]:["Dependência importante",2]},
   barthel:{nome:"Barthel (independência funcional)",itens:[["Alimentação",[[10,"Independente"],[5,"Precisa de ajuda"],[0,"Dependente"]]],["Banho",[[5,"Independente"],[0,"Dependente"]]],["Higiene pessoal",[[5,"Independente"],[0,"Dependente"]]],["Vestir-se",[[10,"Independente"],[5,"Precisa de ajuda"],[0,"Dependente"]]],["Intestino",[[10,"Continente"],[5,"Acidente ocasional"],[0,"Incontinente"]]],["Bexiga",[[10,"Continente"],[5,"Acidente ocasional"],[0,"Incontinente"]]],["Uso do vaso sanitário",[[10,"Independente"],[5,"Precisa de ajuda"],[0,"Dependente"]]],["Transferência cadeira-cama",[[15,"Independente"],[10,"Mínima ajuda"],[5,"Grande ajuda"],[0,"Incapaz"]]],["Mobilidade (andar)",[[15,"Independente"],[10,"Com ajuda"],[5,"Cadeira de rodas"],[0,"Imóvel"]]],["Escadas",[[10,"Independente"],[5,"Precisa de ajuda"],[0,"Incapaz"]]]],cl:s=>s===100?["Independente",0]:s>=91?["Dependência leve",1]:s>=61?["Dependência moderada",2]:s>=21?["Dependência severa",3]:["Dependência total",3]},
   gds:{nome:"Escala de depressão geriátrica (GDS-15)",manual:{l:"Pontuação total (0 a 15)",max:15},cl:s=>s<=5?["Sem sinais de depressão",0]:s<=10?["Sugere depressão leve a moderada",2]:["Sugere depressão grave",3]},
-  meem:{nome:"Mini-Exame do Estado Mental (MEEM)",manual:{l:"Pontuação total (0 a 30)",max:30},esc:true,cl:(s,e)=>{const c={"0":20,"1":25,"2":26.5,"3":28,"4":29}[e??"2"]||26;return s<c?["Abaixo do esperado para a escolaridade (ponto de corte "+c+")",2]:["Dentro do esperado para a escolaridade",0]}}
+  meem:{nome:"Mini-Exame do Estado Mental (MEEM)",manual:{l:"Pontuação total (0 a 30)",max:30},esc:true,cl:(s,e)=>{const c={"0":20,"1":25,"2":26.5,"3":28,"4":29}[e??"2"]||26;return s<c?["Abaixo do esperado para a escolaridade (ponto de corte "+c+")",2]:["Dentro do esperado para a escolaridade",0]}},
+  ivcf:{nome:"IVCF-20 (índice de vulnerabilidade clínico-funcional / fragilidade)",
+    itens:[["Idade",[[0,"60 a 74 anos"],[1,"75 a 84 anos"],[3,"85 anos ou mais"]],r=>r.idade>=85?2:r.idade>=75?1:0],
+      ["Em geral, comparando com outras pessoas da mesma idade, a saúde dele(a) é:",[[0,"Excelente, muito boa ou boa"],[1,"Regular ou ruim"]]],
+      ...["deixou de fazer compras","deixou de controlar o dinheiro, os gastos ou pagar as contas","deixou de fazer pequenos trabalhos domésticos (lavar louça, arrumar a casa, limpeza leve)"].map(t=>["Por causa da saúde ou condição física, "+t+"? (as três juntas valem no máximo 4)",[[0,"Não, ou não faz por outro motivo"],[4,"Sim"]]]),
+      ["Por causa da saúde ou condição física, deixou de tomar banho sozinho(a)?",[[0,"Não"],[6,"Sim"]]],
+      ["Algum familiar ou amigo falou que ele(a) está ficando esquecido(a)?",[[0,"Não"],[1,"Sim"]]],
+      ["Esse esquecimento está piorando nos últimos meses?",[[0,"Não"],[1,"Sim"]]],
+      ["Esse esquecimento está impedindo alguma atividade do dia a dia?",[[0,"Não"],[2,"Sim"]]],
+      ["No último mês, ficou com desânimo, tristeza ou desesperança?",[[0,"Não"],[2,"Sim"]]],
+      ["No último mês, perdeu o interesse ou o prazer em atividades de que gostava?",[[0,"Não"],[2,"Sim"]]],
+      ["É incapaz de elevar os braços acima do nível dos ombros?",[[0,"Não"],[1,"Sim"]]],
+      ["É incapaz de manusear ou segurar pequenos objetos?",[[0,"Não"],[1,"Sim"]]],
+      ["Tem alguma destas: perda de peso sem querer (4,5 kg ou 5% no último ano, 6 kg em 6 meses ou 3 kg no último mês); IMC abaixo de 22; panturrilha abaixo de 31 cm; mais de 5 segundos para andar 4 metros?",[[0,"Não"],[2,"Sim"]]],
+      ["Tem dificuldade para caminhar que impede alguma atividade do dia a dia?",[[0,"Não"],[2,"Sim"]]],
+      ["Teve duas ou mais quedas no último ano?",[[0,"Não"],[2,"Sim"]]],
+      ["Perde urina ou fezes sem querer em algum momento?",[[0,"Não"],[2,"Sim"]]],
+      ["Tem problema de visão que impede alguma atividade do dia a dia? (vale com óculos ou lentes)",[[0,"Não"],[2,"Sim"]]],
+      ["Tem problema de audição que impede alguma atividade do dia a dia? (vale com aparelho)",[[0,"Não"],[2,"Sim"]]],
+      ["Tem alguma destas: cinco ou mais doenças crônicas; cinco ou mais remédios diferentes todo dia; internação nos últimos 6 meses?",[[0,"Não"],[4,"Sim"]]]],
+    soma:p=>p.reduce((t,x,i)=>i>=2&&i<=4?t:t+x,0)+Math.min(4,p[2]+p[3]+p[4]),
+    cl:s=>s<=6?["Baixo risco (idoso robusto)",0]:s<=14?["Risco moderado (em risco de fragilização)",2]:["Alto risco (idoso frágil)",3]},
+  mnasf:{nome:"MNA — triagem nutricional (forma curta)",itens:XP_MNA_TRI,cl:s=>s>=12?["Estado nutricional normal",0]:s>=8?["Risco de desnutrição",2]:["Desnutrido(a)",3]},
+  mna:{nome:"MNA — avaliação nutricional completa",itens:[...XP_MNA_TRI.slice(0,5),["IMC (peso ÷ altura²)",[[0,"Menor que 19"],[1,"19 a menos de 21"],[2,"21 a menos de 23"],[3,"23 ou mais"]]],
+      ["Vive na própria casa (não em instituição ou hospital)?",[[0,"Não"],[1,"Sim"]]],
+      ["Usa mais de três remédios diferentes por dia?",[[0,"Sim"],[1,"Não"]]],
+      ["Tem lesões de pele ou escaras?",[[0,"Sim"],[1,"Não"]]],
+      ["Quantas refeições completas faz por dia?",[[0,"Uma"],[1,"Duas"],[2,"Três"]]],
+      ["Consome: leite ou derivados 1x ao dia; leguminosas ou ovos 2x ou mais por semana; carne, peixe ou aves todo dia. Quantos “sim”?",[[0,"Nenhum ou um"],[0.5,"Dois"],[1,"Três"]]],
+      ["Come frutas ou verduras duas ou mais vezes por dia?",[[0,"Não"],[1,"Sim"]]],
+      ["Quantos copos de líquido (água, suco, café, chá, leite) toma por dia?",[[0,"Menos de três"],[0.5,"Três a cinco"],[1,"Mais de cinco"]]],
+      ["Modo de se alimentar",[[0,"Não consegue comer sozinho(a)"],[1,"Come sozinho(a) com dificuldade"],[2,"Come sozinho(a) sem dificuldade"]]],
+      ["Acha que tem algum problema de nutrição?",[[0,"Acha que está desnutrido(a)"],[1,"Não sabe dizer"],[2,"Acha que não tem problema"]]],
+      ["Comparando com outras pessoas da mesma idade, como considera a própria saúde?",[[0,"Pior"],[0.5,"Não sabe"],[1,"Igual"],[2,"Melhor"]]],
+      ["Circunferência do braço",[[0,"Menor que 21 cm"],[0.5,"21 a 22 cm"],[1,"Maior que 22 cm"]]],
+      ["Circunferência da panturrilha",[[0,"Menor que 31 cm"],[1,"31 cm ou mais"]]]],
+    cl:s=>s>=24?["Estado nutricional normal",0]:s>=17?["Risco de desnutrição",2]:["Desnutrido(a)",3]}
 };
-const xpEscala=xmRegistro({mod:"pres",key:"escalas",res:true,titulo:"Avaliações e escalas clínicas",sub:"Braden, Downton, Katz, Barthel, GDS-15 e MEEM. Instrumentos de apoio: o resultado orienta a equipe e não substitui a avaliação do profissional.",novo:"Fazer avaliação",campos:[],
-  cols:[[x=>brDate(x.data),"Data","n"],[x=>f6Esc(XP_ESC[x.escala]?XP_ESC[x.escala].nome:x.escala),"Escala"],[x=>`<b>${x.score}</b>`,"Pontos","n"],[x=>`<b style="color:${x.nv>=3?"#c62828":x.nv===2?"#e0a100":"inherit"}">${f6Esc(x.classe)}</b>`,"Resultado"],[x=>f6Esc(x.prof||""),"Avaliador"]]});
+/* pontos de cada resposta (índice da opção escolhida); algumas escalas têm soma própria */
+function xpEscPontos(E,resp){
+  const p=E.itens.map((it,i)=>it[1][+resp[i]][0]);
+  return E.soma?E.soma(p):p.reduce((t,x)=>t+x,0);
+}
+const xpEscala=xmRegistro({mod:"pres",key:"escalas",res:true,titulo:"Avaliações e escalas clínicas",sub:"Braden, Downton, Katz, Barthel, GDS-15, MEEM, IVCF-20 e MNA. Instrumentos de apoio: o resultado orienta a equipe e não substitui a avaliação do profissional.",novo:"Fazer avaliação",campos:[],
+  cols:[[x=>brDate(x.data),"Data","n"],[x=>f6Esc(XP_ESC[x.escala]?XP_ESC[x.escala].nome:x.escala),"Escala"],[x=>`<b>${String(x.score).replace(".",",")}</b>`,"Pontos","n"],[x=>`<b style="color:${x.nv>=3?"#c62828":x.nv===2?"#e0a100":"inherit"}">${f6Esc(x.classe)}</b>`,"Resultado"],[x=>f6Esc(x.prof||""),"Avaliador"]]});
 function xpEscalaForm(){
   const F=XM.sim.f_presescalas!==undefined?XM.sim.f_presescalas:(PRES.sel||"");
   f6Form("Qual escala?",[{k:"res",l:"Residente",t:"select",opts:[["","—"],...xmResOpts()],v:F},{k:"e",l:"Escala",t:"select",opts:Object.entries(XP_ESC).map(([k,e])=>[k,e.nome])}],v=>{
-    if(!v.res)return"Escolha o residente.";const E=XP_ESC[v.e];
-    setTimeout(()=>f6Form(E.nome+" — "+xmResNome(v.res),[{k:"data",l:"Data",t:"date",v:xpHoje()},...(E.manual?[{k:"s",l:E.manual.l,t:"number"},...(E.esc?[{k:"esc",l:"Escolaridade",t:"select",opts:[["0","Analfabeto"],["1","1 a 4 anos"],["2","5 a 8 anos"],["3","9 a 11 anos"],["4","12 anos ou mais"]],v:"2"}]:[])]:E.itens.map((it,i)=>({k:"i"+i,l:it[0],t:"select",opts:it[1].map(([p,t],j)=>[j,`${t} (${p})`])}))),{k:"prof",l:"Avaliador"}],w=>{
-      let s;if(E.manual){s=w.s;if(s==null||s<0||s>E.manual.max)return`Pontuação de 0 a ${E.manual.max}.`}else s=E.itens.reduce((t,it,i)=>t+it[1][+w["i"+i]][0],0);
-      const[c,nv]=E.cl(s,w.esc);const o=XMREG["pres|escalas"];xmsave("pres",{escalas:[...xpL("escalas"),{id:uid8(),res:v.res,escala:v.e,data:w.data,score:s,classe:c,nv,prof:w.prof,em:xpHoje()}]});toast(`${E.nome}: ${s} pontos — ${c}.`);xmGo()}),50);
+    if(!v.res)return"Escolha o residente.";const E=XP_ESC[v.e],rr=resAll().find(x=>x.id===v.res)||{},ida=idadeDe(rr.nasc),ctx={idade:Number.isFinite(ida)?ida:0};
+    setTimeout(()=>f6Form(E.nome+" — "+xmResNome(v.res),[{k:"data",l:"Data",t:"date",v:xpHoje()},...(E.manual?[{k:"s",l:E.manual.l,t:"number"},...(E.esc?[{k:"esc",l:"Escolaridade",t:"select",opts:[["0","Analfabeto"],["1","1 a 4 anos"],["2","5 a 8 anos"],["3","9 a 11 anos"],["4","12 anos ou mais"]],v:"2"}]:[])]:E.itens.map((it,i)=>({k:"i"+i,l:it[0],t:"select",opts:it[1].map(([p,t],j)=>[j,`${t} (${String(p).replace(".",",")})`]),...(it[2]&&Number.isFinite(ida)?{v:it[2](ctx)}:{})}))),{k:"prof",l:"Avaliador"}],w=>{
+      let s;if(E.manual){s=w.s;if(s==null||s<0||s>E.manual.max)return`Pontuação de 0 a ${E.manual.max}.`}else s=xpEscPontos(E,E.itens.map((it,i)=>w["i"+i]));
+      const[c,nv]=E.cl(s,w.esc);const o=XMREG["pres|escalas"];xmsave("pres",{escalas:[...xpL("escalas"),{id:uid8(),res:v.res,escala:v.e,data:w.data,score:s,classe:c,nv,prof:w.prof,em:xpHoje()}]});toast(`${E.nome}: ${String(s).replace(".",",")} pontos — ${c}.`);xmGo()}),50);
   },{ok:"Continuar"});
 }
 xmReg("pres","escalas","Avaliações","Escalas clínicas",xpEscala,()=>{});

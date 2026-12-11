@@ -11,6 +11,7 @@ const PERFIS_PADRAO={
   direcao:{nome:"Direção",desc:"Todas as telas, com edição, salários e dados pessoais.",mods:mkMods(Object.fromEntries(MODS.map(k=>[k,2]))),salario:1,pii:1},
   dp:{nome:"RH / Departamento Pessoal",desc:"Integrantes, ponto, escalas e folha.",mods:mkMods({home:1,agenda:2,pend:1,pront:2,ponto:2,turnos:2,contador:2,gp:2,docs:2,infra:1,rel:1,ind:1}),salario:1,pii:1},
   enf:{nome:"Enfermagem e cuidados",desc:"Residentes e prontuário; escala em consulta.",mods:mkMods({home:1,agenda:2,pend:1,turnos:1,res:2,pres:2,cuid:2,admres:1,estoque:1,docs:1,infra:2,rel:1}),salario:0,pii:0},
+  cuidador:{nome:"Cuidador(a)",desc:"Central de Cuidados: consulta a ficha e o prontuário dos residentes e registra medicação, evolução, sinais vitais e rotina, sem alterar cadastros.",mods:mkMods({home:1,agenda:2,pend:1,turnos:1,res:1,pres:1,cuid:2}),salario:0,pii:0},
   fin:{nome:"Financeiro e contabilidade",desc:"Contas, notas fiscais, prestadores e contabilidade.",mods:mkMods({home:1,agenda:2,pend:1,contador:1,estoque:1,fin:2,nf:2,prest:2,contab:2,fin2:2,docs:1,rel:1,ind:1}),salario:1,pii:0},
   est:{nome:"Cozinha e estoque",desc:"Estoque e consulta às notas fiscais.",mods:mkMods({home:1,agenda:2,pend:1,estoque:2,nf:1,infra:1}),salario:0,pii:0},
   leitura:{nome:"Consulta geral",desc:"Só vê a visão geral, a agenda, as escalas e os documentos.",mods:mkMods({home:1,agenda:1,pend:1,turnos:1,docs:1}),salario:0,pii:0}

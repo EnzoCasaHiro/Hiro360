@@ -124,16 +124,18 @@ function calcular(show){
       // sem admissão no cadastro: conta a partir da primeira batida; sem batida nenhuma, nenhum dia conta (não há como saber desde quando a pessoa trabalha)
       const admInferida=ig.admissao?"":(prim.get(uid)||""),igC=ig.admissao?ig:{...ig,admissao:admInferida||"9999-12-31"};
       if(ig.turno&&!shifts.get(+ig.turno))throw new Error(`${nomeInteg(ig)}: o turno ${ig.turno} não existe. Ajuste na aba Turnos.`);
-      const schedule=new Map();
+      // na 12x36 o feriado já está incluso na escala: plantão em feriado é plantão normal (sem batida = falta)
+      const schedule=new Map(),feriadoNormal=new Set();
       for(const d of span){
         const e=escalaDia(ig,d);
         if(!e.on||!e.turno)continue;
         const shd=shifts.get(e.turno);
         if(!shd)throw new Error(`${nomeInteg(ig)}: o turno ${e.turno} (escala lançada em ${brDate(d)}) não existe. Ajuste na aba Turnos.`);
         schedule.set(d,shd);
+        if(holidays.has(d)&&eh1236(igNaData(ig,d)))feriadoNormal.add(d);
       }
       const pun=marcasOf(uid,addDaysIso(P.start,-1),addDaysIso(P.end,1));
-      const res=pairPunches(pun,schedule,cfg,holidays,P.end<hojeIso()?P.end:addDaysIso(hojeIso(),-1));
+      const res=pairPunches(pun,schedule,{...cfg,feriadoNormal},holidays,P.end<hojeIso()?P.end:addDaysIso(hojeIso(),-1));
       // dia com previsto digitado à mão mas sem escala nem batida: entra no cálculo (pode virar falta)
       if(ig.id){const lim=P.end<hojeIso()?P.end:addDaysIso(hojeIso(),-1),tem=new Set(res.journeys.map(j=>j.day));
         Object.keys(((S.config["prevm_"+ig.id]||{}).dias)||{}).forEach(d=>{if(d>=P.start&&d<=lim&&!tem.has(d)&&!foraDoContrato(igC,d))res.journeys.push({day:d,status:"sem_escala",shiftNo:null,intervals:[],workedMin:0,expectedMin:0,lateMin:0,earlyLeaveMin:0,extraMin:0,feriadoMin:0,turnoNoturno:false,endsOn:d,flags:[]})});

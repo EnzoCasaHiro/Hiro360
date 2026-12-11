@@ -28,7 +28,7 @@ function marHtml(){
   const sl=marSlots(MAR.data).filter(s=>!MAR.res||s.r.id===MAR.res),reg=s=>S.medreg[s.id],h=hojeIso();
   const dados=sl.filter(s=>reg(s)&&reg(s).status==="dado").length,outros=sl.filter(s=>reg(s)&&reg(s).status!=="dado").length,atr=sl.filter(s=>marAtrasada(s,MAR.data)).length,pend=sl.length-dados-outros;
   const pode=podeEd("cuid");
-  const controlados=resAtivos().flatMap(r=>(r.meds||[]).filter(m=>m.controlado&&(!m.fim||m.fim>=h)).map(m=>({r,m})));
+  const controlados=resAtivos().flatMap(r=>(r.meds||[]).filter(m=>(m.controlado||medEst(m))&&(!m.fim||m.fim>=h)).map(m=>({r,m})));
   return `<div class="card"><div class="row" style="align-items:flex-end">
     <div style="flex:none"><label>Dia</label><div style="display:flex;gap:6px"><button class="b sec sm" data-mard="-1">‹</button><input type="date" id="mardata" value="${MAR.data}" style="width:150px"><button class="b sec sm" data-mard="1">›</button><button class="b sec sm" data-mard="0">Hoje</button></div></div>
     <div><label>Residente</label><select id="marres"><option value="">Todos</option>${xResOpts(MAR.res)}</select></div>
@@ -42,11 +42,11 @@ function marHtml(){
       <td>${g?xPill(MAR_ST[g.status][1],MAR_ST[g.status][0])+`<div class="sub">${esc(xNomeInteg(g.por)||"")}${g.conf?" · conf. "+esc(xNomeInteg(g.conf)):""}${g.obs?" · "+esc(g.obs):""}</div>`:atras?xPill(3,"atrasada"):xPill(1,"a administrar")}</td>
       <td style="white-space:nowrap">${pode?(g?`<button class="b sec sm" data-mar="${s.id}|desfaz">Desfazer</button>`:`<button class="b sm" data-mar="${s.id}|dado">Administrado</button> <button class="b sec sm" data-mar="${s.id}|recusado">Recusou</button> <button class="b sec sm" data-mar="${s.id}|indisponivel">Faltou</button>`):""}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty" style="margin-top:12px">Nenhum medicamento com horário para este dia. Cadastre os medicamentos no Prontuário, aba “Medicamentos em uso”. Aceito horários como “8h e 20h”, “08:00, 14:00” ou “8/8h”.</div>`}
    <p class="sub" style="margin:10px 0 0">Registro interno de apoio à rotina. A prescrição válida é a assinada pelo médico. Horários do tipo “6/6h” são interpretados automaticamente (06h, 12h, 18h e 00h); confira.</p></div>
-   ${controlados.length?`<div class="card"><h2>Medicamentos controlados — estoque de doses</h2>${controlados.map(({r,m})=>{const q=+m.estoque;return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}</div><div class="sub">${isNaN(q)||m.estoque===""||m.estoque==null?"estoque não informado":q+" dose(s) restante(s)"}</div></div>${m.estoque!==""&&m.estoque!=null&&q<=5?xPill(q<=0?3:2,q<=0?"acabou":"acabando"):""}${pode?`<button class="b sec sm" data-marest="${r.id}|${m.id}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
+   ${controlados.length?`<div class="card"><h2>Estoque dos remédios</h2><p class="sub" style="margin:0 0 6px">Cada residente tem o seu. Cada dose registrada como “Administrado” desconta do saldo.</p>${controlados.map(({r,m})=>{const n=medEstNivel(m);return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}${m.controlado?` <span class="pill s-atestado">controlado</span>`:""}</div><div class="sub">${esc(medEstTxt(m))}</div></div>${n?xPill(n,n===3?"acabou":n===2?"acabando":"comprar logo"):""}${medEstPode()?`<button class="b sec sm" data-marest="${esc(r.id)}|${esc(m.id)}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
 }
 function marRegistra(slotId,acao){
   const s=marSlots(MAR.data).find(x=>x.id===slotId);if(!s)return;
-  const baixa=(delta)=>{if(!s.m.controlado||s.m.estoque===""||s.m.estoque==null)return;resSave(resAll().map(x=>x.id===s.r.id?{...x,meds:(x.meds||[]).map(m=>m.id===s.m.id?{...m,estoque:Math.max(0,+m.estoque+delta)}:m)}:x))};
+  const baixa=(sinal)=>{if(!medEst(s.m))return;const c=medConsumo(s.m);resSave(resAll().map(x=>x.id===s.r.id?{...x,meds:(x.meds||[]).map(m=>m.id===s.m.id?{...m,estoque:medArred(Math.max(0,+m.estoque+sinal*c))}:m)}:x))};
   const antes=S.medreg[slotId];
   if(acao==="desfaz"){if(antes&&antes.status==="dado")baixa(1);del("medreg",slotId);return go("cuid",true)}
   if(!MAR.por)return toast("Escolha acima quem está administrando.",true);
@@ -74,18 +74,13 @@ function bindMar(){
   const r=$("marres");if(r)r.onchange=()=>{MAR.res=r.value;re()};
   const p=$("marpor");if(p)p.onchange=()=>{MAR.por=p.value};
   document.querySelectorAll("[data-mar]").forEach(b=>b.onclick=()=>{const[id,ac]=b.dataset.mar.split("|");marRegistra(id,ac)});
-  document.querySelectorAll("[data-marest]").forEach(b=>b.onclick=()=>{
-    const[rid,mid]=b.dataset.marest.split("|"),r=resAll().find(x=>x.id===rid),m=(r.meds||[]).find(x=>x.id===mid);
-    const ov=openModal(`<h3>Estoque de doses — ${esc(m.nome)}</h3><label>Doses restantes</label><input type="number" min="0" id="meq" value="${m.estoque??""}"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b sec" id="mecx">Cancelar</button><button class="b" id="meok">Salvar</button></div>`);
-    ov.querySelector("#mecx").onclick=()=>ov.remove();
-    ov.querySelector("#meok").onclick=()=>{const v=ov.querySelector("#meq").value;resSave(resAll().map(x=>x.id===rid?{...x,meds:(x.meds||[]).map(y=>y.id===mid?{...y,estoque:v===""?"":+v}:y)}:x));ov.remove();re()};
-  });
+  document.querySelectorAll("[data-marest]").forEach(b=>b.onclick=()=>{const[rid,mid]=b.dataset.marest.split("|");medEstoqueAbrir(rid,mid,re)});
 }
 /* o formulário de medicamento ganha “controlado” e estoque de doses */
 function openMed(resId){
   const ov=openModal(`<h3>Adicionar medicamento</h3><label>Medicamento</label><input id="mdn"><div class="row"><div><label>Dose</label><input id="mdd" placeholder="Ex.: 50 mg"></div><div><label>Via</label><input id="mdv" placeholder="Ex.: oral"></div></div>
    <div class="row"><div><label>Horários</label><input id="mdh" placeholder="Ex.: 8h e 20h, 08:00 14:00 ou 8/8h"></div><div><label>Início</label><input type="date" id="mdi" value="${hojeIso()}"></div></div><label>Observação (prescritor, cuidados)</label><input id="mdo">
-   <div class="row" style="align-items:flex-end"><label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="mdc"><span>Medicamento controlado (exige dupla conferência)</span></label><div><label>Doses em estoque (opcional)</label><input type="number" min="0" id="mde"></div></div>
+   <div class="row" style="align-items:flex-end"><label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="mdc"><span>Medicamento controlado (exige dupla conferência)</span></label><div><label>Estoque atual em unidades (opcional; gotas e mL em “Ajustar estoque”)</label><input type="number" min="0" id="mde"></div></div>
    <div class="err" id="mderr"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="b sec" id="mdcx">Cancelar</button><button class="b" id="mdsv">Salvar</button></div>`);
   const g=s=>ov.querySelector(s);g("#mdcx").onclick=()=>ov.remove();
   g("#mdsv").onclick=()=>{
@@ -324,7 +319,7 @@ XURG.push((L,h)=>{
   if(!podeVer("cuid"))return;
   const sl=marSlots(h).filter(s=>marAtrasada(s,h)),dias=new Set();
   if(sl.length)L.push({nivel:3,tipo:"Medicação",titulo:`${sl.length} dose(s) de medicação atrasada(s) hoje`,detalhe:sl.slice(0,3).map(s=>`${s.h} ${resNome(s.r)} — ${s.m.nome}`).join("; "),quando:h,rota:"cuid",res:{k:"cuidmar"},resLabel:"Abrir medicação"});
-  resAtivos().forEach(r=>(r.meds||[]).forEach(m=>{if(m.controlado&&m.estoque!==""&&m.estoque!=null&&+m.estoque<=5&&(!m.fim||m.fim>=h))L.push({nivel:+m.estoque<=0?3:2,tipo:"Medicação",titulo:`Estoque de ${m.nome} (${resNome(r)}): ${+m.estoque} dose(s)`,detalhe:"medicamento controlado",quando:null,rota:"cuid",res:{k:"cuidmar"},resLabel:"Abrir medicação"})}));
+  resAtivos().forEach(r=>(r.meds||[]).forEach(m=>{const n=medEstNivel(m);if(n>=2&&(!m.fim||m.fim>=h))L.push({nivel:n,tipo:"Medicação",titulo:`Estoque de ${m.nome} (${resNome(r)}) ${n===3?"acabou":"acabando"}`,detalhe:medEstTxt(m)+(m.controlado?" · controlado":""),quando:null,rota:"cuid",res:{k:"cuidmar"},resLabel:"Abrir medicação"})}));
   xs("ocor2").filter(o=>o.status!=="encerrada"&&daysBetweenIso(o.data,h)>=7).forEach(o=>L.push({nivel:2,tipo:"Ocorrência",titulo:`${o.tipo} de ${xNomeRes(o.res)} ainda aberta`,detalhe:`registrada em ${brDate(o.data)}`,quando:o.data,rota:"cuid",res:{k:"cuidoc"},resLabel:"Acompanhar"}));
   xs("ocor2").filter(o=>(o.grav==="grave"||o.remocao)&&!o.famNot&&o.status!=="encerrada").forEach(o=>L.push({nivel:3,tipo:"Ocorrência",titulo:`Avisar a família: ${o.tipo} de ${xNomeRes(o.res)}`,detalhe:"ocorrência grave sem aviso registrado",quando:o.data,rota:"cuid",res:{k:"cuidoc"},resLabel:"Abrir ocorrência"}));
   const sem=resAtivos().filter(r=>!avalUltima(r.id,"morse")&&!avalUltima(r.id,"braden")).length;

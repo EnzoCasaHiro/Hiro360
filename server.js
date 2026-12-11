@@ -428,7 +428,7 @@ async function criaApp(opts = {}) {
 
     /* ---- site (arquivos estáticos) ---- */
     if (m !== 'GET' && m !== 'HEAD') return erro(res, 405, 'Método não permitido.');
-    let rel = p === '/' ? '/index.html' : p; rel = path.normalize(decodeURIComponent(rel)).replace(/^([/\\])+/, '');
+    let rel = p === '/' ? '/index.html' : (p === '/cuidados' || p === '/cuidados/') ? '/cuidados.html' : p; rel = path.normalize(decodeURIComponent(rel)).replace(/^([/\\])+/, '');
     const f = path.join(publico, rel); if (!f.startsWith(publico + path.sep)) return erro(res, 403, 'Negado.');
     try {
       const st = await fs.promises.stat(f); if (!st.isFile()) throw 0;

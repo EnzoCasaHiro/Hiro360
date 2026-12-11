@@ -145,6 +145,16 @@ function escalaNome(g){
   const dias=(g.dias||[0,1,2,3,4]).slice().sort(),min=escalaMinSemana(g);
   return(min?String(Math.round(min/6)/10).replace(".",",")+"h semanais":"Semanal")+" ("+dias.map(w=>WD_FULL[w].slice(0,3)).join(", ")+")";
 }
+// 12x36 com turno que não é de plantão (ex.: 9h de segunda a quinta): o previsto de cada plantão sai com as horas do
+// turno e a pessoa fica devendo horas que não deve. Plantão de 12x36 tem de 10h a 13h (12h, ou 11h com 1h de intervalo).
+function aviso1236Turno(g){
+  if(!g||!g.turno||!eh1236(g))return null;
+  const t=turnosList().find(x=>String(x.no)===String(g.turno));if(!t)return null;
+  const mins=[0,1,2,3,4,5,6].map(w=>{const r=shiftSummary((t.dias&&t.dias[w])||t.texto);return r?r.min:0});
+  if(Math.min(...mins)>=600&&Math.max(...mins)<=780)return null;
+  const h=m=>Math.floor(m/60)+"h"+(m%60?String(m%60).padStart(2,"0"):""),hs=[...new Set(mins)].sort((a,b)=>b-a).map(h);
+  return`A escala é 12x36, mas o turno ${t.no}${t.nome?" ("+t.nome+")":""} tem ${hs.length>1?hs.join(" ou ")+" conforme o dia":hs[0]}: o previsto de cada plantão sai com essas horas e o saldo fica errado. Um plantão de 12x36 tem 12h (ou 11h com 1h de intervalo): escolha ou crie um turno de plantão.`;
+}
 // trechos do período com a mesma escala, para a folha de ponto mostrar as duas quando houve mudança
 function escalasPeriodo(ig,de,ate){
   const out=[];if(!ig||!de||!ate)return out;
@@ -331,7 +341,8 @@ function pairPunches(punches,schedule,cfg,holidays,until){
     const endsOn=noturno?isoDate(per[per.length-1][1]):d;
     const ps=(buckets.get(d)||[]).sort((a,b)=>a.ts-b.ts);
     if(!ps.length){
-      if(holidays.has(d))journeys.push(newJourney(d,FERIADO,sh.no,{expectedMin:0}));
+      // feriado sem batida: dia de feriado (sem previsto), exceto quando o feriado é dia normal da escala (12x36)
+      if(holidays.has(d)&&!(cfg.feriadoNormal&&cfg.feriadoNormal.has(d)))journeys.push(newJourney(d,FERIADO,sh.no,{expectedMin:0}));
       else{journeys.push(newJourney(d,FALTA,sh.no,{expectedMin,turnoNoturno:noturno,endsOn,flags:["justificar"]}));pend.push({day:d,kind:"falta",detail:"sem marcações em dia escalado"})}
       continue;
     }
@@ -481,10 +492,10 @@ function bindPontoPeriodo(depois){
 const RT={db:null,assets:null,dl:null,user:null,sample:null,ready:false};
 const S={integrantes:{},docs:{},ocorr:{},config:{},marcacoes:{},acessos:{},perfis:{},pedidos:{},nfarq:{},links:{}};
 const DEF_TURNOS=[{no:1,nome:"Manhã e tarde com intervalo",texto:"08:00-12:00, 13:30-17:30"},{no:2,nome:"Diurno corrido",texto:"08:00-17:00"},{no:3,nome:"Noturno 12x36",texto:"19:00-07:00"}];
-const DEF_EMP={razao:"Casa Hiro Residencial Sênior e Serviços de Saúde",cnpj:"",endereco:"R. Santos Dumont, 140 - Centro, Caraguatatuba - SP",telefone:"(12) 2122-5927",email:"contato@casahiro.com.br",site:"https://casahiro.com.br/"};
+const DEF_EMP={razao:"Casa Hiro Residencial Sênior e Serviços de Saúde LTDA",fantasia:"Casa Hiro Residencial Sênior e Serviços de Saúde",cnpj:"65.923.210/0001-05",cnes:"",tipoEst:"Instituição de Longa Permanência para Idosos (ILPI)",cep:"",logradouro:"Rua Santos Dumont",numero:"140",bairro:"Centro",cidade:"Caraguatatuba",uf:"SP",endereco:"Rua Santos Dumont, 140 - Centro - Caraguatatuba - SP",telefone:"(12) 2122-5927",telefone2:"(12) 98157-1608",email:"contato@casahiro.com.br",site:"https://casahiro.com.br/",tolAtraso:30};
 const cfgG=()=>S.config.geral||{};
 const turnosList=()=>cfgG().turnos||DEF_TURNOS;
-const empresa=()=>({...DEF_EMP,...(cfgG().empresa||{})});
+const empresa=()=>{const o={...DEF_EMP};Object.entries(cfgG().empresa||{}).forEach(([k,v])=>{if(v!==""&&v!=null)o[k]=v});return o}; // campo salvo em branco fica com o padrão
 let refreshT=null;
 function refresh(){clearTimeout(refreshT);refreshT=setTimeout(()=>{const a=document.activeElement;if(a&&$("view").contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;go(ROUTE,true)},120)}
 function put(col,id,obj){
@@ -547,6 +558,7 @@ const PERFIS_PADRAO={
   direcao:{nome:"Direção",desc:"Todas as telas, com edição, salários e dados pessoais.",mods:mkMods(Object.fromEntries(MODS.map(k=>[k,2]))),salario:1,pii:1},
   dp:{nome:"RH / Departamento Pessoal",desc:"Integrantes, ponto, escalas e folha.",mods:mkMods({home:1,agenda:2,pend:1,pront:2,ponto:2,turnos:2,contador:2,gp:2,docs:2,infra:1,rel:1,ind:1}),salario:1,pii:1},
   enf:{nome:"Enfermagem e cuidados",desc:"Residentes e prontuário; escala em consulta.",mods:mkMods({home:1,agenda:2,pend:1,turnos:1,res:2,pres:2,cuid:2,admres:1,estoque:1,docs:1,infra:2,rel:1}),salario:0,pii:0},
+  cuidador:{nome:"Cuidador(a)",desc:"Central de Cuidados: consulta a ficha e o prontuário dos residentes e registra medicação, evolução, sinais vitais e rotina, sem alterar cadastros.",mods:mkMods({home:1,agenda:2,pend:1,turnos:1,res:1,pres:1,cuid:2}),salario:0,pii:0},
   fin:{nome:"Financeiro e contabilidade",desc:"Contas, notas fiscais, prestadores e contabilidade.",mods:mkMods({home:1,agenda:2,pend:1,contador:1,estoque:1,fin:2,nf:2,prest:2,contab:2,fin2:2,docs:1,rel:1,ind:1}),salario:1,pii:0},
   est:{nome:"Cozinha e estoque",desc:"Estoque e consulta às notas fiscais.",mods:mkMods({home:1,agenda:2,pend:1,estoque:2,nf:1,infra:1}),salario:0,pii:0},
   leitura:{nome:"Consulta geral",desc:"Só vê a visão geral, a agenda, as escalas e os documentos.",mods:mkMods({home:1,agenda:1,pend:1,turnos:1,docs:1}),salario:0,pii:0}
@@ -986,16 +998,18 @@ function calcular(show){
       // sem admissão no cadastro: conta a partir da primeira batida; sem batida nenhuma, nenhum dia conta (não há como saber desde quando a pessoa trabalha)
       const admInferida=ig.admissao?"":(prim.get(uid)||""),igC=ig.admissao?ig:{...ig,admissao:admInferida||"9999-12-31"};
       if(ig.turno&&!shifts.get(+ig.turno))throw new Error(`${nomeInteg(ig)}: o turno ${ig.turno} não existe. Ajuste na aba Turnos.`);
-      const schedule=new Map();
+      // na 12x36 o feriado já está incluso na escala: plantão em feriado é plantão normal (sem batida = falta)
+      const schedule=new Map(),feriadoNormal=new Set();
       for(const d of span){
         const e=escalaDia(ig,d);
         if(!e.on||!e.turno)continue;
         const shd=shifts.get(e.turno);
         if(!shd)throw new Error(`${nomeInteg(ig)}: o turno ${e.turno} (escala lançada em ${brDate(d)}) não existe. Ajuste na aba Turnos.`);
         schedule.set(d,shd);
+        if(holidays.has(d)&&eh1236(igNaData(ig,d)))feriadoNormal.add(d);
       }
       const pun=marcasOf(uid,addDaysIso(P.start,-1),addDaysIso(P.end,1));
-      const res=pairPunches(pun,schedule,cfg,holidays,P.end<hojeIso()?P.end:addDaysIso(hojeIso(),-1));
+      const res=pairPunches(pun,schedule,{...cfg,feriadoNormal},holidays,P.end<hojeIso()?P.end:addDaysIso(hojeIso(),-1));
       // dia com previsto digitado à mão mas sem escala nem batida: entra no cálculo (pode virar falta)
       if(ig.id){const lim=P.end<hojeIso()?P.end:addDaysIso(hojeIso(),-1),tem=new Set(res.journeys.map(j=>j.day));
         Object.keys(((S.config["prevm_"+ig.id]||{}).dias)||{}).forEach(d=>{if(d>=P.start&&d<=lim&&!tem.has(d)&&!foraDoContrato(igC,d))res.journeys.push({day:d,status:"sem_escala",shiftNo:null,intervals:[],workedMin:0,expectedMin:0,lateMin:0,earlyLeaveMin:0,extraMin:0,feriadoMin:0,turnoNoturno:false,endsOn:d,flags:[]})});
@@ -1260,7 +1274,7 @@ function pgTurnos(){
     <td><select data-e="turno"><option value="">Folga / sem escala</option>${turnosList().map(t=>`<option value="${t.no}" ${String(i.turno)===String(t.no)?"selected":""}>${t.no} · ${esc(t.nome||t.texto)}</option>`).join("")}</select></td>
     <td><div class="escalabox">
      <select data-e="modo" style="max-width:220px;margin-bottom:8px"><option value="semana" ${(i.escalaModo||"semana")==="semana"?"selected":""}>Dias fixos da semana</option><option value="ciclo" ${i.escalaModo==="ciclo"?"selected":""}>Ciclo (ex.: 12x36, 6x1…)</option><option value="par" ${i.escalaModo==="par"?"selected":""}>Dias pares do mês</option><option value="impar" ${i.escalaModo==="impar"?"selected":""}>Dias ímpares do mês</option></select>
-     ${modoFields(i)}${escHistResumo(i)}</div></td></tr>`).join("")}
+     ${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
    </tbody></table></div>`:`<div class="empty">Nenhum integrante cadastrado. Carregue o arquivo do relógio na aba Ponto ou cadastre no Prontuário.</div>`}</div>`;
 }
 function turnoRow(t,i){
@@ -1506,7 +1520,7 @@ function bindTurnos(){
       if(ct)o.cicloTrab=+ct.value||1;if(cf)o.cicloFolga=+cf.value||0;if(ci)o.cicloInicio=ci.value||"";
       put("integrantes",ig.id,o);if(POINT.result)calcular(false);
     };
-    tr.querySelector("[data-e=turno]").onchange=()=>{save();toast("Escala atualizada.")};
+    tr.querySelector("[data-e=turno]").onchange=()=>{save();toast("Escala atualizada.");go("turnos",true)};
     tr.querySelector("[data-e=modo]").onchange=()=>{save();toast("Escala atualizada.");go("turnos",true)};
     tr.querySelectorAll("[data-e=cicloTrab],[data-e=cicloFolga],[data-e=cicloInicio]").forEach(el=>el.onchange=()=>{save();toast("Escala atualizada.")});
     tr.querySelectorAll(".daypill").forEach(b=>b.onclick=()=>{b.classList.toggle("on");save();toast("Escala atualizada.")});
@@ -6013,7 +6027,7 @@ function pgPres(){
     const p=r.plano||{};
     corpo=`<div class="card"><h2>Plano terapêutico individual</h2><label>Objetivos (o que a pessoa quer e pode alcançar)</label><textarea id="ppo" style="min-height:70px">${esc(p.objetivos||"")}</textarea><label>Intervenções e responsáveis</label><textarea id="ppi" style="min-height:90px">${esc(p.intervencoes||"")}</textarea>
      <div class="row"><div style="flex:0 0 220px"><label>Próxima revisão</label><input type="date" id="ppr" value="${p.revisao||""}"></div><div class="sub" style="align-self:flex-end">${p.atualizadoEm?"Atualizado em "+brDate(p.atualizadoEm):"Ainda não preenchido"}. A Visão geral avisa quando a revisão vencer.</div></div>
-     <div class="row" style="margin-top:12px"><button class="b" id="ppsv" style="flex:none">Salvar plano</button></div></div>`;
+     <div class="row" style="margin-top:12px"><button class="b" id="ppsv" style="flex:none">Salvar plano</button><button class="b sec" id="pppaisi" style="flex:none">Abrir o PAISI (plano de atenção integral)</button></div></div>`;
   }
   return cab+`<div class="card"><div class="row" style="align-items:flex-end"><div><label>Residente</label><select id="pvres">${rs.map(x=>`<option value="${x.id}" ${x.id===r.id?"selected":""}>${esc(resNome(x))}${resAtivo(x)?"":" ("+(x.sit||"")+")"}</option>`).join("")}</select></div>
     <div style="flex:3"><div class="nm" style="font-size:16px"><b>${esc(r.nome)}</b> ${idadeDe(r.nasc)?`· ${idadeDe(r.nasc)} anos`:""} · quarto ${esc(r.quarto||"—")} · <span class="pill ${+r.grau===3?"s-pendencia":+r.grau===2?"s-atestado":"s-ok"}">${GRAU_CURTO[r.grau]||"—"}</span></div>
@@ -6037,6 +6051,7 @@ function bindPres(){
   document.querySelectorAll("[data-pmsus]").forEach(b=>b.onclick=()=>{resSave(resAll().map(x=>x.id===r.id?{...x,meds:(x.meds||[]).map(m=>m.id===b.dataset.pmsus?{...m,fim:hojeIso()}:m)}:x));toast("Medicamento suspenso.");re()});
   document.querySelectorAll("[data-pmdel]").forEach(b=>b.onclick=async()=>{if(await askConfirm("Remover este medicamento da lista?","Remover")){resSave(resAll().map(x=>x.id===r.id?{...x,meds:(x.meds||[]).filter(m=>m.id!==b.dataset.pmdel)}:x));re()}});
   const ss=$("pssv");if(ss)ss.onclick=()=>{resSave(resAll().map(x=>x.id===r.id?{...x,alergias:$("psa").value.trim(),restricoes:$("psr").value.trim(),diag:$("psd").value.trim()}:x));toast("Saúde e alimentação salvas.");re()};
+  const pz=$("pppaisi");if(pz)pz.onclick=()=>paisiAbrir(r.id);
   const ps=$("ppsv");if(ps)ps.onclick=()=>{resSave(resAll().map(x=>x.id===r.id?{...x,plano:{objetivos:$("ppo").value.trim(),intervencoes:$("ppi").value.trim(),revisao:$("ppr").value||"",atualizadoEm:hojeIso()}}:x));toast("Plano terapêutico salvo.");re()};
 }
 function openEvolucao(resId,retifica){
@@ -6083,7 +6098,7 @@ REPORTS.push(
    telas com abas, cadastros genéricos (xcrud), pendências, busca global, backup e atalhos. */
 const XCOLS={
   ferias:["gp"],bh:["gp"],movgp:["gp"],trein:["gp"],epi:["gp"],benef:["gp"],
-  medreg:["cuid"],ocor2:["cuid"],cardapio:["cuid"],ativ:["cuid"],visita:["cuid"],aval:["cuid"],agres:["cuid"],comun:["cuid"],
+  medreg:["cuid"],ocor2:["cuid"],cardapio:["cuid"],ativ:["cuid"],visita:["cuid"],aval:["cuid"],agres:["cuid"],comun:["cuid"],plantao:["cuid"],
   espera:["admres"],cres:["admres"],
   manut:["infra"],ativos:["infra"],chk:["infra"],chkreg:["infra"],ouv:["infra"],assin:["infra","gp","admres","docs"],
   orc:["fin2"],extrato:["fin2"],pessoas:["gp","fin","prest","res","admres"],
@@ -6094,7 +6109,7 @@ Object.keys(XCOLS).forEach(c=>{S[c]=S[c]||{}});
 const xs=c=>Object.values(S[c]||{});
 const NOME_COL={integrantes:"Integrantes",docs:"Documentos",ocorr:"Ocorrências do ponto",marcacoes:"Ponto",acessos:"Acessos",perfis:"Perfis",nfarq:"Notas fiscais (arquivos)",
   ferias:"Férias",bh:"Banco de horas",movgp:"Admissão e desligamento",trein:"Treinamentos",epi:"EPI e uniformes",benef:"Benefícios",medreg:"Medicação administrada",ocor2:"Ocorrências dos residentes",
-  cardapio:"Cardápio",ativ:"Atividades",visita:"Visitas",aval:"Avaliações",agres:"Agenda do residente",comun:"Comunicados à família",espera:"Lista de espera",cres:"Contratos de residência",
+  cardapio:"Cardápio",ativ:"Atividades",visita:"Visitas",aval:"Avaliações",agres:"Agenda do residente",comun:"Comunicados à família",plantao:"Passagem de plantão",espera:"Lista de espera",cres:"Contratos de residência",
   manut:"Manutenções",ativos:"Patrimônio",chk:"Modelos de checklist",chkreg:"Checklists feitos",ouv:"Ouvidoria",assin:"Assinaturas",orc:"Orçamento",extrato:"Extrato bancário",pessoas:"Pessoas e empresas"};
 const NOME_CFG=[[/^fin_/,"Financeiro"],[/^evo_/,"Evolução do prontuário"],[/^tar_/,"Tarefas"],[/^esc_|^escala/,"Escalas"],[/^(estoque|mov_)/,"Estoque"],[/^residentes$/,"Residentes"],[/^(prestadores|contratos)$/,"Prestadores"],
   [/^nf(_p\d+)?$/,"Notas fiscais"],[/^docs_val$/,"Documentos com validade"],[/^geral$/,"Configurações"],[/^contab$/,"Contabilidade"],[/^recorrencias$/,"Recorrentes"],[/^fech_/,"Fechamento do ponto"]];
@@ -7254,7 +7269,7 @@ function marHtml(){
   const sl=marSlots(MAR.data).filter(s=>!MAR.res||s.r.id===MAR.res),reg=s=>S.medreg[s.id],h=hojeIso();
   const dados=sl.filter(s=>reg(s)&&reg(s).status==="dado").length,outros=sl.filter(s=>reg(s)&&reg(s).status!=="dado").length,atr=sl.filter(s=>marAtrasada(s,MAR.data)).length,pend=sl.length-dados-outros;
   const pode=podeEd("cuid");
-  const controlados=resAtivos().flatMap(r=>(r.meds||[]).filter(m=>m.controlado&&(!m.fim||m.fim>=h)).map(m=>({r,m})));
+  const controlados=resAtivos().flatMap(r=>(r.meds||[]).filter(m=>(m.controlado||medEst(m))&&(!m.fim||m.fim>=h)).map(m=>({r,m})));
   return `<div class="card"><div class="row" style="align-items:flex-end">
     <div style="flex:none"><label>Dia</label><div style="display:flex;gap:6px"><button class="b sec sm" data-mard="-1">‹</button><input type="date" id="mardata" value="${MAR.data}" style="width:150px"><button class="b sec sm" data-mard="1">›</button><button class="b sec sm" data-mard="0">Hoje</button></div></div>
     <div><label>Residente</label><select id="marres"><option value="">Todos</option>${xResOpts(MAR.res)}</select></div>
@@ -7268,11 +7283,11 @@ function marHtml(){
       <td>${g?xPill(MAR_ST[g.status][1],MAR_ST[g.status][0])+`<div class="sub">${esc(xNomeInteg(g.por)||"")}${g.conf?" · conf. "+esc(xNomeInteg(g.conf)):""}${g.obs?" · "+esc(g.obs):""}</div>`:atras?xPill(3,"atrasada"):xPill(1,"a administrar")}</td>
       <td style="white-space:nowrap">${pode?(g?`<button class="b sec sm" data-mar="${s.id}|desfaz">Desfazer</button>`:`<button class="b sm" data-mar="${s.id}|dado">Administrado</button> <button class="b sec sm" data-mar="${s.id}|recusado">Recusou</button> <button class="b sec sm" data-mar="${s.id}|indisponivel">Faltou</button>`):""}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty" style="margin-top:12px">Nenhum medicamento com horário para este dia. Cadastre os medicamentos no Prontuário, aba “Medicamentos em uso”. Aceito horários como “8h e 20h”, “08:00, 14:00” ou “8/8h”.</div>`}
    <p class="sub" style="margin:10px 0 0">Registro interno de apoio à rotina. A prescrição válida é a assinada pelo médico. Horários do tipo “6/6h” são interpretados automaticamente (06h, 12h, 18h e 00h); confira.</p></div>
-   ${controlados.length?`<div class="card"><h2>Medicamentos controlados — estoque de doses</h2>${controlados.map(({r,m})=>{const q=+m.estoque;return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}</div><div class="sub">${isNaN(q)||m.estoque===""||m.estoque==null?"estoque não informado":q+" dose(s) restante(s)"}</div></div>${m.estoque!==""&&m.estoque!=null&&q<=5?xPill(q<=0?3:2,q<=0?"acabou":"acabando"):""}${pode?`<button class="b sec sm" data-marest="${r.id}|${m.id}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
+   ${controlados.length?`<div class="card"><h2>Estoque dos remédios</h2><p class="sub" style="margin:0 0 6px">Cada residente tem o seu. Cada dose registrada como “Administrado” desconta do saldo.</p>${controlados.map(({r,m})=>{const n=medEstNivel(m);return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}${m.controlado?` <span class="pill s-atestado">controlado</span>`:""}</div><div class="sub">${esc(medEstTxt(m))}</div></div>${n?xPill(n,n===3?"acabou":n===2?"acabando":"comprar logo"):""}${medEstPode()?`<button class="b sec sm" data-marest="${esc(r.id)}|${esc(m.id)}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
 }
 function marRegistra(slotId,acao){
   const s=marSlots(MAR.data).find(x=>x.id===slotId);if(!s)return;
-  const baixa=(delta)=>{if(!s.m.controlado||s.m.estoque===""||s.m.estoque==null)return;resSave(resAll().map(x=>x.id===s.r.id?{...x,meds:(x.meds||[]).map(m=>m.id===s.m.id?{...m,estoque:Math.max(0,+m.estoque+delta)}:m)}:x))};
+  const baixa=(sinal)=>{if(!medEst(s.m))return;const c=medConsumo(s.m);resSave(resAll().map(x=>x.id===s.r.id?{...x,meds:(x.meds||[]).map(m=>m.id===s.m.id?{...m,estoque:medArred(Math.max(0,+m.estoque+sinal*c))}:m)}:x))};
   const antes=S.medreg[slotId];
   if(acao==="desfaz"){if(antes&&antes.status==="dado")baixa(1);del("medreg",slotId);return go("cuid",true)}
   if(!MAR.por)return toast("Escolha acima quem está administrando.",true);
@@ -7300,18 +7315,13 @@ function bindMar(){
   const r=$("marres");if(r)r.onchange=()=>{MAR.res=r.value;re()};
   const p=$("marpor");if(p)p.onchange=()=>{MAR.por=p.value};
   document.querySelectorAll("[data-mar]").forEach(b=>b.onclick=()=>{const[id,ac]=b.dataset.mar.split("|");marRegistra(id,ac)});
-  document.querySelectorAll("[data-marest]").forEach(b=>b.onclick=()=>{
-    const[rid,mid]=b.dataset.marest.split("|"),r=resAll().find(x=>x.id===rid),m=(r.meds||[]).find(x=>x.id===mid);
-    const ov=openModal(`<h3>Estoque de doses — ${esc(m.nome)}</h3><label>Doses restantes</label><input type="number" min="0" id="meq" value="${m.estoque??""}"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b sec" id="mecx">Cancelar</button><button class="b" id="meok">Salvar</button></div>`);
-    ov.querySelector("#mecx").onclick=()=>ov.remove();
-    ov.querySelector("#meok").onclick=()=>{const v=ov.querySelector("#meq").value;resSave(resAll().map(x=>x.id===rid?{...x,meds:(x.meds||[]).map(y=>y.id===mid?{...y,estoque:v===""?"":+v}:y)}:x));ov.remove();re()};
-  });
+  document.querySelectorAll("[data-marest]").forEach(b=>b.onclick=()=>{const[rid,mid]=b.dataset.marest.split("|");medEstoqueAbrir(rid,mid,re)});
 }
 /* o formulário de medicamento ganha “controlado” e estoque de doses */
 function openMed(resId){
   const ov=openModal(`<h3>Adicionar medicamento</h3><label>Medicamento</label><input id="mdn"><div class="row"><div><label>Dose</label><input id="mdd" placeholder="Ex.: 50 mg"></div><div><label>Via</label><input id="mdv" placeholder="Ex.: oral"></div></div>
    <div class="row"><div><label>Horários</label><input id="mdh" placeholder="Ex.: 8h e 20h, 08:00 14:00 ou 8/8h"></div><div><label>Início</label><input type="date" id="mdi" value="${hojeIso()}"></div></div><label>Observação (prescritor, cuidados)</label><input id="mdo">
-   <div class="row" style="align-items:flex-end"><label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="mdc"><span>Medicamento controlado (exige dupla conferência)</span></label><div><label>Doses em estoque (opcional)</label><input type="number" min="0" id="mde"></div></div>
+   <div class="row" style="align-items:flex-end"><label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="mdc"><span>Medicamento controlado (exige dupla conferência)</span></label><div><label>Estoque atual em unidades (opcional; gotas e mL em “Ajustar estoque”)</label><input type="number" min="0" id="mde"></div></div>
    <div class="err" id="mderr"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="b sec" id="mdcx">Cancelar</button><button class="b" id="mdsv">Salvar</button></div>`);
   const g=s=>ov.querySelector(s);g("#mdcx").onclick=()=>ov.remove();
   g("#mdsv").onclick=()=>{
@@ -7550,7 +7560,7 @@ XURG.push((L,h)=>{
   if(!podeVer("cuid"))return;
   const sl=marSlots(h).filter(s=>marAtrasada(s,h)),dias=new Set();
   if(sl.length)L.push({nivel:3,tipo:"Medicação",titulo:`${sl.length} dose(s) de medicação atrasada(s) hoje`,detalhe:sl.slice(0,3).map(s=>`${s.h} ${resNome(s.r)} — ${s.m.nome}`).join("; "),quando:h,rota:"cuid",res:{k:"cuidmar"},resLabel:"Abrir medicação"});
-  resAtivos().forEach(r=>(r.meds||[]).forEach(m=>{if(m.controlado&&m.estoque!==""&&m.estoque!=null&&+m.estoque<=5&&(!m.fim||m.fim>=h))L.push({nivel:+m.estoque<=0?3:2,tipo:"Medicação",titulo:`Estoque de ${m.nome} (${resNome(r)}): ${+m.estoque} dose(s)`,detalhe:"medicamento controlado",quando:null,rota:"cuid",res:{k:"cuidmar"},resLabel:"Abrir medicação"})}));
+  resAtivos().forEach(r=>(r.meds||[]).forEach(m=>{const n=medEstNivel(m);if(n>=2&&(!m.fim||m.fim>=h))L.push({nivel:n,tipo:"Medicação",titulo:`Estoque de ${m.nome} (${resNome(r)}) ${n===3?"acabou":"acabando"}`,detalhe:medEstTxt(m)+(m.controlado?" · controlado":""),quando:null,rota:"cuid",res:{k:"cuidmar"},resLabel:"Abrir medicação"})}));
   xs("ocor2").filter(o=>o.status!=="encerrada"&&daysBetweenIso(o.data,h)>=7).forEach(o=>L.push({nivel:2,tipo:"Ocorrência",titulo:`${o.tipo} de ${xNomeRes(o.res)} ainda aberta`,detalhe:`registrada em ${brDate(o.data)}`,quando:o.data,rota:"cuid",res:{k:"cuidoc"},resLabel:"Acompanhar"}));
   xs("ocor2").filter(o=>(o.grav==="grave"||o.remocao)&&!o.famNot&&o.status!=="encerrada").forEach(o=>L.push({nivel:3,tipo:"Ocorrência",titulo:`Avisar a família: ${o.tipo} de ${xNomeRes(o.res)}`,detalhe:"ocorrência grave sem aviso registrado",quando:o.data,rota:"cuid",res:{k:"cuidoc"},resLabel:"Abrir ocorrência"}));
   const sem=resAtivos().filter(r=>!avalUltima(r.id,"morse")&&!avalUltima(r.id,"braden")).length;
@@ -7580,6 +7590,57 @@ REPORTS.push(
 
 
 /* >>> x_admres.js */
+/* ---------- estoque dos remédios da prescrição (cada residente tem o seu) ----------
+   Campos do remédio (r.meds): estoque (saldo), estUn ("un" ou "mL"), porDose e doseUn ("un", "gotas" ou "mL"), gotasMl (padrão 20).
+   Cada "Administrado" tira uma dose do saldo; "Desfazer" devolve (032, marRegistra). No servidor: lib/estoque-med.js (mesma conta). */
+const MED_UN={un:"unidade(s)",mL:"mL",gotas:"gota(s)"};
+function medConsumo(m){
+  const pd=+m.porDose,q=m.porDose!==""&&m.porDose!=null&&pd>0&&pd<=1000?pd:1;
+  if(m.estUn==="mL"&&m.doseUn==="gotas"){const g=+m.gotasMl;return q/(g>=1&&g<=100?g:20)}
+  return q;
+}
+const medArred=x=>Math.round(x*1000)/1000;
+/* saldo, uso por dia, dias até acabar e a data; null quando o estoque não foi informado */
+function medEst(m){
+  if(m.estoque===""||m.estoque==null||isNaN(+m.estoque))return null;
+  const saldo=+m.estoque,dosesDia=medHoras(m.horarios).length,usoDia=medArred(dosesDia*medConsumo(m));
+  const dias=usoDia>0?Math.floor(saldo/usoDia+1e-9):null;
+  return {saldo,un:MED_UN[m.estUn==="mL"?"mL":"un"],dosesDia,usoDia,dias,acaba:dias==null?"":addDaysIso(hojeIso(),dias)};
+}
+const medNum=x=>String(medArred(x)).replace(".",",");
+/* texto curto: "18 unidade(s) · 2 por dia · acaba em 9 dias (20/12)" */
+function medEstTxt(m){
+  const e=medEst(m);if(!e)return "estoque não informado";
+  return `${medNum(e.saldo)} ${e.un}`+(e.usoDia?` · usa ${medNum(e.usoDia)} ${e.un} por dia · `+(e.dias===0?"acabou":`dura ${e.dias} dia(s), até ${brDate(e.acaba).slice(0,5)}`):" · sem horário fixo");
+}
+/* cor do aviso: 3 acabou, 2 até 5 dias, 1 até 10 dias */
+const medEstNivel=m=>{const e=medEst(m);return !e||e.dias==null?0:e.dias<=0?3:e.dias<=5?2:e.dias<=10?1:0};
+const medEstPode=()=>podeEd("pres")||podeEd("res");
+/* contagem e forma de medir o estoque (quem edita a prescrição) */
+function medEstoqueAbrir(rid,mid,depois){
+  const r=resAll().find(x=>x.id===rid),m=r&&(r.meds||[]).find(x=>x.id===mid);if(!m)return;
+  if(!medEstPode())return toast("Seu perfil não altera o estoque. Peça à enfermagem.",true);
+  const op=(L,v)=>L.map(([k,l])=>`<option value="${k}" ${v===k?"selected":""}>${l}</option>`).join("");
+  const ov=openModal(`<h3>Estoque — ${esc(m.nome)}</h3><p class="sub">${esc(resNome(r))}. Informe o que foi contado agora; cada dose registrada como “Administrado” desconta do saldo.</p>
+   <div class="row"><div><label>Saldo atual</label><input type="number" min="0" step="any" id="mee" value="${esc(m.estoque??"")}"></div><div><label>Medido em</label><select id="meu">${op([["un","unidades (comprimido, cápsula, ampola…)"],["mL","mL (frasco)"]],m.estUn==="mL"?"mL":"un")}</select></div></div>
+   <div class="row"><div><label>Quanto vai em cada dose</label><input type="number" min="0" step="any" id="mep" value="${esc(m.porDose??1)}"></div><div><label>Em</label><select id="med">${op([["un","unidades"],["gotas","gotas"],["mL","mL"]],m.doseUn||"un")}</select></div><div id="megw"><label>Gotas em 1 mL</label><input type="number" min="1" id="meg" value="${esc(m.gotasMl||20)}"><div class="sub">Conforme a bula. Padrão: 20.</div></div></div>
+   <div class="callout sand" id="meprev" style="margin-top:8px"></div><div class="err" id="meerr"></div>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b sec" id="mecx">Cancelar</button><button class="b" id="meok">Salvar</button></div>`);
+  const g=s=>ov.querySelector(s);
+  const lido=()=>{const u=g("#meu").value,du=u==="un"?"un":g("#med").value;return {estoque:g("#mee").value===""?"":+g("#mee").value,estUn:u,porDose:g("#mep").value===""?1:+g("#mep").value,doseUn:du,gotasMl:+g("#meg").value||20}};
+  const prev=()=>{const u=g("#meu").value;g("#med").disabled=u==="un";if(u==="un")g("#med").value="un";g("#megw").style.display=u==="mL"&&g("#med").value==="gotas"?"":"none";g("#meprev").textContent="Com estes números: "+medEstTxt({...m,...lido()})+"."};
+  ov.querySelectorAll("input,select").forEach(i=>i.addEventListener("input",prev));prev();
+  g("#mecx").onclick=()=>ov.remove();
+  g("#meok").onclick=()=>{
+    const v=lido();
+    if(v.estoque!==""&&(!(v.estoque>=0)||v.estoque>100000))return g("#meerr").textContent="Confira o saldo.";
+    if(!(v.porDose>0)||v.porDose>1000)return g("#meerr").textContent="Confira quanto vai em cada dose.";
+    if(!(v.gotasMl>=1&&v.gotasMl<=100))return g("#meerr").textContent="Confira as gotas em 1 mL.";
+    v.estoque=v.estoque===""?"":medArred(v.estoque);
+    resSave(resAll().map(x=>x.id===rid?{...x,meds:(x.meds||[]).map(y=>y.id===mid?{...y,...v}:y)}:x));
+    ov.remove();toast("Estoque salvo.");if(depois)depois();
+  };
+}
 /* ================= ADMISSÕES E CONTRATOS DE RESIDÊNCIA ================= */
 const capacidadeCasa=()=>+((xcfg("ind")||{}).capacidade)||0;
 let ESP_PEND="";
@@ -12295,23 +12356,70 @@ xmReg("pres","hidrico","Sinais e medidas","Balanço hídrico",xpHid,()=>{});
 const xpComp=xmRegistro({mod:"pres",key:"comport",res:true,titulo:"Comportamento e agitação",novo:"Registrar comportamento",campos:[{k:"data",l:"Data",t:"date",d:xpHoje},{k:"hora",l:"Hora",t:"time",d:xpAgora},{k:"tipo",l:"Tipo",t:"select",opts:["Agitação","Agressividade verbal","Agressividade física","Deambulação sem rumo","Choro frequente","Apatia","Delírio ou alucinação","Tentativa de sair da casa","Outro"]},{k:"gat",l:"Possível gatilho"},{k:"med",l:"O que ajudou"},{k:"obs",l:"Descrição",t:"textarea"}],cols:[[x=>brDate(x.data)+" "+(x.hora||""),"Quando","n"],[x=>f6Esc(x.tipo),"Tipo"],[x=>f6Esc(x.gat||""),"Gatilho"],[x=>f6Esc(x.med||""),"Ajudou"]]});
 xmReg("pres","comport","Sinais e medidas","Comportamento",xpComp,()=>{});
 /* ---------- escalas clínicas (42, 43, 57, 58, 59) ---------- */
+const XP_MNA_TRI=[["Nos últimos 3 meses, comeu menos por falta de apetite, problema digestivo ou dificuldade para mastigar ou engolir?",[[0,"Diminuição grave"],[1,"Diminuição moderada"],[2,"Sem diminuição"]]],
+  ["Perda de peso nos últimos 3 meses",[[0,"Mais de 3 kg"],[1,"Não sabe informar"],[2,"Entre 1 e 3 kg"],[3,"Sem perda de peso"]]],
+  ["Mobilidade",[[0,"Restrito(a) ao leito ou à cadeira de rodas"],[1,"Anda, mas não consegue sair de casa"],[2,"Normal"]]],
+  ["Passou por estresse psicológico ou doença aguda nos últimos 3 meses?",[[0,"Sim"],[2,"Não"]]],
+  ["Problemas neuropsicológicos",[[0,"Demência ou depressão graves"],[1,"Demência leve"],[2,"Sem problemas"]]],
+  ["IMC (peso ÷ altura²) — sem IMC, use a panturrilha",[[0,"IMC menor que 19"],[1,"IMC 19 a menos de 21"],[2,"IMC 21 a menos de 23"],[3,"IMC 23 ou mais"],[0,"Sem IMC: panturrilha menor que 31 cm"],[3,"Sem IMC: panturrilha 31 cm ou mais"]]]];
 const XP_ESC={
   braden:{nome:"Braden (risco de lesão por pressão)",itens:[["Percepção sensorial",[[1,"Totalmente limitada"],[2,"Muito limitada"],[3,"Levemente limitada"],[4,"Nenhuma limitação"]]],["Umidade da pele",[[1,"Completamente molhada"],[2,"Muito molhada"],[3,"Ocasionalmente molhada"],[4,"Raramente molhada"]]],["Atividade",[[1,"Acamado"],[2,"Confinado à cadeira"],[3,"Anda ocasionalmente"],[4,"Anda com frequência"]]],["Mobilidade",[[1,"Totalmente imóvel"],[2,"Bastante limitada"],[3,"Levemente limitada"],[4,"Sem limitações"]]],["Nutrição",[[1,"Muito pobre"],[2,"Provavelmente inadequada"],[3,"Adequada"],[4,"Excelente"]]],["Fricção e cisalhamento",[[1,"Problema"],[2,"Problema potencial"],[3,"Nenhum problema aparente"]]]],cl:s=>s<=9?["Risco muito alto",3]:s<=12?["Risco alto",3]:s<=14?["Risco moderado",2]:s<=18?["Risco baixo",1]:["Sem risco",0]},
   downton:{nome:"Downton (risco de queda)",itens:[["Quedas anteriores",[[0,"Não"],[1,"Sim"]]],["Classes de medicamentos de risco em uso (sedativos, diuréticos, anti-hipertensivos, antiparkinsonianos, antidepressivos, outros)",[[0,"Nenhuma"],[1,"1 classe"],[2,"2 classes"],[3,"3 ou mais classes"]]],["Déficit sensorial (visão, audição, membros)",[[0,"Nenhum"],[1,"Um tipo"],[2,"Dois ou mais"]]],["Estado mental",[[0,"Orientado"],[1,"Confuso"]]],["Marcha",[[0,"Normal"],[1,"Segura com ajuda"],[1,"Insegura"],[1,"Impossível"]]],["Idade de 69 anos ou mais",[[0,"Não"],[1,"Sim"]]]],cl:s=>s>=3?["Alto risco de queda",3]:["Baixo risco de queda",0]},
   katz:{nome:"Katz (atividades básicas de vida diária)",itens:["Banho","Vestir-se","Uso do banheiro","Transferência (cama/cadeira)","Continência","Alimentação"].map(t=>[t,[[1,"Independente"],[0,"Precisa de ajuda"]]]),cl:s=>s===6?["Independente",0]:s>=4?["Dependência leve a moderada",1]:["Dependência importante",2]},
   barthel:{nome:"Barthel (independência funcional)",itens:[["Alimentação",[[10,"Independente"],[5,"Precisa de ajuda"],[0,"Dependente"]]],["Banho",[[5,"Independente"],[0,"Dependente"]]],["Higiene pessoal",[[5,"Independente"],[0,"Dependente"]]],["Vestir-se",[[10,"Independente"],[5,"Precisa de ajuda"],[0,"Dependente"]]],["Intestino",[[10,"Continente"],[5,"Acidente ocasional"],[0,"Incontinente"]]],["Bexiga",[[10,"Continente"],[5,"Acidente ocasional"],[0,"Incontinente"]]],["Uso do vaso sanitário",[[10,"Independente"],[5,"Precisa de ajuda"],[0,"Dependente"]]],["Transferência cadeira-cama",[[15,"Independente"],[10,"Mínima ajuda"],[5,"Grande ajuda"],[0,"Incapaz"]]],["Mobilidade (andar)",[[15,"Independente"],[10,"Com ajuda"],[5,"Cadeira de rodas"],[0,"Imóvel"]]],["Escadas",[[10,"Independente"],[5,"Precisa de ajuda"],[0,"Incapaz"]]]],cl:s=>s===100?["Independente",0]:s>=91?["Dependência leve",1]:s>=61?["Dependência moderada",2]:s>=21?["Dependência severa",3]:["Dependência total",3]},
   gds:{nome:"Escala de depressão geriátrica (GDS-15)",manual:{l:"Pontuação total (0 a 15)",max:15},cl:s=>s<=5?["Sem sinais de depressão",0]:s<=10?["Sugere depressão leve a moderada",2]:["Sugere depressão grave",3]},
-  meem:{nome:"Mini-Exame do Estado Mental (MEEM)",manual:{l:"Pontuação total (0 a 30)",max:30},esc:true,cl:(s,e)=>{const c={"0":20,"1":25,"2":26.5,"3":28,"4":29}[e??"2"]||26;return s<c?["Abaixo do esperado para a escolaridade (ponto de corte "+c+")",2]:["Dentro do esperado para a escolaridade",0]}}
+  meem:{nome:"Mini-Exame do Estado Mental (MEEM)",manual:{l:"Pontuação total (0 a 30)",max:30},esc:true,cl:(s,e)=>{const c={"0":20,"1":25,"2":26.5,"3":28,"4":29}[e??"2"]||26;return s<c?["Abaixo do esperado para a escolaridade (ponto de corte "+c+")",2]:["Dentro do esperado para a escolaridade",0]}},
+  ivcf:{nome:"IVCF-20 (índice de vulnerabilidade clínico-funcional / fragilidade)",
+    itens:[["Idade",[[0,"60 a 74 anos"],[1,"75 a 84 anos"],[3,"85 anos ou mais"]],r=>r.idade>=85?2:r.idade>=75?1:0],
+      ["Em geral, comparando com outras pessoas da mesma idade, a saúde dele(a) é:",[[0,"Excelente, muito boa ou boa"],[1,"Regular ou ruim"]]],
+      ...["deixou de fazer compras","deixou de controlar o dinheiro, os gastos ou pagar as contas","deixou de fazer pequenos trabalhos domésticos (lavar louça, arrumar a casa, limpeza leve)"].map(t=>["Por causa da saúde ou condição física, "+t+"? (as três juntas valem no máximo 4)",[[0,"Não, ou não faz por outro motivo"],[4,"Sim"]]]),
+      ["Por causa da saúde ou condição física, deixou de tomar banho sozinho(a)?",[[0,"Não"],[6,"Sim"]]],
+      ["Algum familiar ou amigo falou que ele(a) está ficando esquecido(a)?",[[0,"Não"],[1,"Sim"]]],
+      ["Esse esquecimento está piorando nos últimos meses?",[[0,"Não"],[1,"Sim"]]],
+      ["Esse esquecimento está impedindo alguma atividade do dia a dia?",[[0,"Não"],[2,"Sim"]]],
+      ["No último mês, ficou com desânimo, tristeza ou desesperança?",[[0,"Não"],[2,"Sim"]]],
+      ["No último mês, perdeu o interesse ou o prazer em atividades de que gostava?",[[0,"Não"],[2,"Sim"]]],
+      ["É incapaz de elevar os braços acima do nível dos ombros?",[[0,"Não"],[1,"Sim"]]],
+      ["É incapaz de manusear ou segurar pequenos objetos?",[[0,"Não"],[1,"Sim"]]],
+      ["Tem alguma destas: perda de peso sem querer (4,5 kg ou 5% no último ano, 6 kg em 6 meses ou 3 kg no último mês); IMC abaixo de 22; panturrilha abaixo de 31 cm; mais de 5 segundos para andar 4 metros?",[[0,"Não"],[2,"Sim"]]],
+      ["Tem dificuldade para caminhar que impede alguma atividade do dia a dia?",[[0,"Não"],[2,"Sim"]]],
+      ["Teve duas ou mais quedas no último ano?",[[0,"Não"],[2,"Sim"]]],
+      ["Perde urina ou fezes sem querer em algum momento?",[[0,"Não"],[2,"Sim"]]],
+      ["Tem problema de visão que impede alguma atividade do dia a dia? (vale com óculos ou lentes)",[[0,"Não"],[2,"Sim"]]],
+      ["Tem problema de audição que impede alguma atividade do dia a dia? (vale com aparelho)",[[0,"Não"],[2,"Sim"]]],
+      ["Tem alguma destas: cinco ou mais doenças crônicas; cinco ou mais remédios diferentes todo dia; internação nos últimos 6 meses?",[[0,"Não"],[4,"Sim"]]]],
+    soma:p=>p.reduce((t,x,i)=>i>=2&&i<=4?t:t+x,0)+Math.min(4,p[2]+p[3]+p[4]),
+    cl:s=>s<=6?["Baixo risco (idoso robusto)",0]:s<=14?["Risco moderado (em risco de fragilização)",2]:["Alto risco (idoso frágil)",3]},
+  mnasf:{nome:"MNA — triagem nutricional (forma curta)",itens:XP_MNA_TRI,cl:s=>s>=12?["Estado nutricional normal",0]:s>=8?["Risco de desnutrição",2]:["Desnutrido(a)",3]},
+  mna:{nome:"MNA — avaliação nutricional completa",itens:[...XP_MNA_TRI.slice(0,5),["IMC (peso ÷ altura²)",[[0,"Menor que 19"],[1,"19 a menos de 21"],[2,"21 a menos de 23"],[3,"23 ou mais"]]],
+      ["Vive na própria casa (não em instituição ou hospital)?",[[0,"Não"],[1,"Sim"]]],
+      ["Usa mais de três remédios diferentes por dia?",[[0,"Sim"],[1,"Não"]]],
+      ["Tem lesões de pele ou escaras?",[[0,"Sim"],[1,"Não"]]],
+      ["Quantas refeições completas faz por dia?",[[0,"Uma"],[1,"Duas"],[2,"Três"]]],
+      ["Consome: leite ou derivados 1x ao dia; leguminosas ou ovos 2x ou mais por semana; carne, peixe ou aves todo dia. Quantos “sim”?",[[0,"Nenhum ou um"],[0.5,"Dois"],[1,"Três"]]],
+      ["Come frutas ou verduras duas ou mais vezes por dia?",[[0,"Não"],[1,"Sim"]]],
+      ["Quantos copos de líquido (água, suco, café, chá, leite) toma por dia?",[[0,"Menos de três"],[0.5,"Três a cinco"],[1,"Mais de cinco"]]],
+      ["Modo de se alimentar",[[0,"Não consegue comer sozinho(a)"],[1,"Come sozinho(a) com dificuldade"],[2,"Come sozinho(a) sem dificuldade"]]],
+      ["Acha que tem algum problema de nutrição?",[[0,"Acha que está desnutrido(a)"],[1,"Não sabe dizer"],[2,"Acha que não tem problema"]]],
+      ["Comparando com outras pessoas da mesma idade, como considera a própria saúde?",[[0,"Pior"],[0.5,"Não sabe"],[1,"Igual"],[2,"Melhor"]]],
+      ["Circunferência do braço",[[0,"Menor que 21 cm"],[0.5,"21 a 22 cm"],[1,"Maior que 22 cm"]]],
+      ["Circunferência da panturrilha",[[0,"Menor que 31 cm"],[1,"31 cm ou mais"]]]],
+    cl:s=>s>=24?["Estado nutricional normal",0]:s>=17?["Risco de desnutrição",2]:["Desnutrido(a)",3]}
 };
-const xpEscala=xmRegistro({mod:"pres",key:"escalas",res:true,titulo:"Avaliações e escalas clínicas",sub:"Braden, Downton, Katz, Barthel, GDS-15 e MEEM. Instrumentos de apoio: o resultado orienta a equipe e não substitui a avaliação do profissional.",novo:"Fazer avaliação",campos:[],
-  cols:[[x=>brDate(x.data),"Data","n"],[x=>f6Esc(XP_ESC[x.escala]?XP_ESC[x.escala].nome:x.escala),"Escala"],[x=>`<b>${x.score}</b>`,"Pontos","n"],[x=>`<b style="color:${x.nv>=3?"#c62828":x.nv===2?"#e0a100":"inherit"}">${f6Esc(x.classe)}</b>`,"Resultado"],[x=>f6Esc(x.prof||""),"Avaliador"]]});
+/* pontos de cada resposta (índice da opção escolhida); algumas escalas têm soma própria */
+function xpEscPontos(E,resp){
+  const p=E.itens.map((it,i)=>it[1][+resp[i]][0]);
+  return E.soma?E.soma(p):p.reduce((t,x)=>t+x,0);
+}
+const xpEscala=xmRegistro({mod:"pres",key:"escalas",res:true,titulo:"Avaliações e escalas clínicas",sub:"Braden, Downton, Katz, Barthel, GDS-15, MEEM, IVCF-20 e MNA. Instrumentos de apoio: o resultado orienta a equipe e não substitui a avaliação do profissional.",novo:"Fazer avaliação",campos:[],
+  cols:[[x=>brDate(x.data),"Data","n"],[x=>f6Esc(XP_ESC[x.escala]?XP_ESC[x.escala].nome:x.escala),"Escala"],[x=>`<b>${String(x.score).replace(".",",")}</b>`,"Pontos","n"],[x=>`<b style="color:${x.nv>=3?"#c62828":x.nv===2?"#e0a100":"inherit"}">${f6Esc(x.classe)}</b>`,"Resultado"],[x=>f6Esc(x.prof||""),"Avaliador"]]});
 function xpEscalaForm(){
   const F=XM.sim.f_presescalas!==undefined?XM.sim.f_presescalas:(PRES.sel||"");
   f6Form("Qual escala?",[{k:"res",l:"Residente",t:"select",opts:[["","—"],...xmResOpts()],v:F},{k:"e",l:"Escala",t:"select",opts:Object.entries(XP_ESC).map(([k,e])=>[k,e.nome])}],v=>{
-    if(!v.res)return"Escolha o residente.";const E=XP_ESC[v.e];
-    setTimeout(()=>f6Form(E.nome+" — "+xmResNome(v.res),[{k:"data",l:"Data",t:"date",v:xpHoje()},...(E.manual?[{k:"s",l:E.manual.l,t:"number"},...(E.esc?[{k:"esc",l:"Escolaridade",t:"select",opts:[["0","Analfabeto"],["1","1 a 4 anos"],["2","5 a 8 anos"],["3","9 a 11 anos"],["4","12 anos ou mais"]],v:"2"}]:[])]:E.itens.map((it,i)=>({k:"i"+i,l:it[0],t:"select",opts:it[1].map(([p,t],j)=>[j,`${t} (${p})`])}))),{k:"prof",l:"Avaliador"}],w=>{
-      let s;if(E.manual){s=w.s;if(s==null||s<0||s>E.manual.max)return`Pontuação de 0 a ${E.manual.max}.`}else s=E.itens.reduce((t,it,i)=>t+it[1][+w["i"+i]][0],0);
-      const[c,nv]=E.cl(s,w.esc);const o=XMREG["pres|escalas"];xmsave("pres",{escalas:[...xpL("escalas"),{id:uid8(),res:v.res,escala:v.e,data:w.data,score:s,classe:c,nv,prof:w.prof,em:xpHoje()}]});toast(`${E.nome}: ${s} pontos — ${c}.`);xmGo()}),50);
+    if(!v.res)return"Escolha o residente.";const E=XP_ESC[v.e],rr=resAll().find(x=>x.id===v.res)||{},ida=idadeDe(rr.nasc),ctx={idade:Number.isFinite(ida)?ida:0};
+    setTimeout(()=>f6Form(E.nome+" — "+xmResNome(v.res),[{k:"data",l:"Data",t:"date",v:xpHoje()},...(E.manual?[{k:"s",l:E.manual.l,t:"number"},...(E.esc?[{k:"esc",l:"Escolaridade",t:"select",opts:[["0","Analfabeto"],["1","1 a 4 anos"],["2","5 a 8 anos"],["3","9 a 11 anos"],["4","12 anos ou mais"]],v:"2"}]:[])]:E.itens.map((it,i)=>({k:"i"+i,l:it[0],t:"select",opts:it[1].map(([p,t],j)=>[j,`${t} (${String(p).replace(".",",")})`]),...(it[2]&&Number.isFinite(ida)?{v:it[2](ctx)}:{})}))),{k:"prof",l:"Avaliador"}],w=>{
+      let s;if(E.manual){s=w.s;if(s==null||s<0||s>E.manual.max)return`Pontuação de 0 a ${E.manual.max}.`}else s=xpEscPontos(E,E.itens.map((it,i)=>w["i"+i]));
+      const[c,nv]=E.cl(s,w.esc);const o=XMREG["pres|escalas"];xmsave("pres",{escalas:[...xpL("escalas"),{id:uid8(),res:v.res,escala:v.e,data:w.data,score:s,classe:c,nv,prof:w.prof,em:xpHoje()}]});toast(`${E.nome}: ${String(s).replace(".",",")} pontos — ${c}.`);xmGo()}),50);
   },{ok:"Continuar"});
 }
 xmReg("pres","escalas","Avaliações","Escalas clínicas",xpEscala,()=>{});
@@ -14141,8 +14249,7 @@ function xpbNovidades(forca){
   const ov=openModal(`<h3>Novidades da versão ${XPB_VERSAO}</h3><ul style="margin:8px 0 8px 18px">${XPB_NOVID.map(n=>`<li style="margin:3px 0">${f6Esc(n)}</li>`).join("")}</ul><p class="sub">Procure por “Mais recursos desta tela” no fim de cada tela.</p><div style="text-align:right"><button class="b" id="xpbnv">Entendi</button></div>`);
   ov.querySelector("#xpbnv").onclick=()=>{try{localStorage.setItem("hiro_ver",XPB_VERSAO)}catch(e){}ov.remove()};
 }
-const _regN=registrarEntrada;
-registrarEntrada=function(){const a=_entrou;_regN.apply(this,arguments);if(!a&&_entrou)setTimeout(()=>xpbNovidades(false),2500)};
+// a janela de novidades não abre mais sozinha depois do login (pedido do Enzo, 09/12/2026)
 xmReg("home","novidades","Participação","Novidades desta versão",()=>f6Card("Novidades da versão "+XPB_VERSAO,"",`<ul style="margin-left:18px">${XPB_NOVID.map(n=>`<li style="margin:3px 0">${f6Esc(n)}</li>`).join("")}</ul>`),()=>{});
 /* --- integrações: o que existe e o que não é possível (472–479) --- */
 xmReg("acesso","integr","Sistema","Integrações: o que existe",()=>f6Card("Situação das integrações","Este sistema roda no navegador, sem servidor próprio. Por isso integrações que exigem servidor, chaves de acesso ou envio automático não são possíveis aqui. Veja o que já existe e o caminho alternativo.",f6Tbl(["Integração","Situação","Como fazer hoje"],[[
@@ -15735,6 +15842,7 @@ function ppdPessoaHtml(D,u,lista){
    <h2 style="margin:8px 0 2px">${esc(u.nome)}</h2>
    <p class="sub" style="margin:0 0 6px">${esc(ig.cargo||"—")} · nº ${esc(u.uid)} no relógio · ${ig.admissao?`admissão ${esc(brDate(String(ig.admissao).slice(0,10))||ig.admissao)} · `:""}${refRotulo(D.ym)}</p>
    ${ig.id&&!ig.admissao?`<div class="callout sand" style="margin:8px 0"><b>Sem data de admissão no cadastro.</b> ${u.admInferida?`Enquanto isso, o ponto, o banco de horas e a folha contam a partir da primeira batida no relógio (${esc(brDate(u.admInferida))}).`:"Como a pessoa ainda não tem nenhuma batida no relógio, nenhum dia está sendo contado."} Preencha a admissão para ficar certo. ${ed?`<button type="button" class="b sm" data-ppdadm="${esc(ig.id)}" style="flex:none;margin-left:6px">Abrir o cadastro</button>`:""}</div>`:""}
+   ${(()=>{const a=aviso1236Turno(ig);return a?`<div class="callout sand" style="margin:8px 0"><b>Turno curto para 12x36:</b> ${esc(a)} ${ed?`<button type="button" class="b sec sm" data-ppdescala="1" style="flex:none;margin-left:4px">Arrumar em Escalas</button>`:""}</div>`:""})()}
    ${(()=>{const e=ppd1236(ig,u.uid,D);return e?`<div class="callout sand" style="margin:8px 0"><b>Escala errada:</b> ${e.modo==="semana"?`o turno é 12x36, mas a escala está em “dias fixos da semana”: ${esc(escalasTexto(ig,D.ini,D.fim))}. Por isso aparecem faltas e “bateu ponto em dia de folga” que não existiram.`
      :e.semData?`a escala é 12x36, mas o ciclo está sem “uma data em que trabalhou”, então o cadastro marca todos os dias como dia de trabalho. O ponto já segue os plantões batidos, mas a escala do mês, a escala publicada e os dias que ainda não chegaram usam o cadastro.`
      :`a escala cadastrada (${esc(typeof xfoLabel==="function"?xfoLabel(ig):escalasTexto(ig,D.ini,D.fim))}) não bate com os dias em que a pessoa fez plantão: ${e.errados} plantão(ões) caíram em dia que o cadastro diz que é folga${e.modo==="par"||e.modo==="impar"?" (dias pares/ímpares se desencontram depois de todo dia 31)":""}. O ponto já segue os plantões batidos, mas a escala do mês, a escala publicada e os dias que ainda não chegaram usam o cadastro.`}${e.inicio?`Pelas batidas, os plantões começam em ${brDate(e.inicio)} e seguem dia sim, dia não (${e.n} plantões${e.outros?`, ${e.outros} fora desse padrão`:""}).`:"Não deu para descobrir pelas batidas em que dias são os plantões."} ${ed?(e.inicio?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button type="button" class="b sm" data-ppd1236="${ig.id}" data-ini="${e.inicio}" style="flex:none">Mudar para 12x36 alternado a partir de ${brDate(e.inicio).slice(0,5)}</button><button type="button" class="b sec sm" data-ppdescala="1" style="flex:none">Arrumar em Escalas</button></div>`:`<button type="button" class="b sm" data-ppdescala="1" style="flex:none;margin-top:6px">Arrumar em Escalas</button>`):""}</div>`:""})()}
@@ -18506,6 +18614,983 @@ async function folhaPdfTodos(){
   }catch(err){console.error(err);toast("Não foi possível gerar as folhas: "+(err&&err.message?err.message:err),true)}
 }
 document.addEventListener("click",ev=>{const b=ev.target.closest&&ev.target.closest("[data-fpdf]");if(b&&!b.disabled)folhaPdfBaixar(b.dataset.fpdf)});
+/* ================= ESCOLHA DA ÁREA (depois do login) =================
+   Ao entrar, a pessoa escolhe: Departamento Pessoal (este sistema) ou Central de Cuidados, que é um
+   endereço à parte (/cuidados, código em src/cuidados/). A escolha do Departamento Pessoal vale só para
+   esta aba do navegador. As permissões continuam as do perfil, conferidas no servidor. */
+const AREA={area:""};
+const areaChave=()=>"hiro_area|"+(ACC.uid||"");
+const areaAtual=()=>{try{return sessionStorage.getItem(areaChave())||AREA.area}catch(e){return AREA.area}};
+const areaSet=a=>{AREA.area=a;try{a?sessionStorage.setItem(areaChave(),a):sessionStorage.removeItem(areaChave())}catch(e){}};
+const areaIrCentral=()=>{location.href="/cuidados"};
+(function(){
+  const st=document.createElement("style");
+  st.textContent=`body.cc-esc aside,body.cc-esc #xzbar{display:none!important}
+  body.cc-esc main{max-width:880px;padding:12px 12px 70px}
+  .cc-escolha{max-width:520px;margin:6vh auto 0;text-align:center}
+  .cc-escolha img{max-width:150px;margin-bottom:8px}
+  .cc-op{display:flex;gap:16px;align-items:center;width:100%;text-align:left;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:20px;margin:12px 0;cursor:pointer;color:var(--ink);font:inherit}
+  .cc-op:hover,.cc-op:focus{border-color:var(--verde-medio);outline:none}
+  .cc-op .i{width:38px;height:38px;flex:none;color:var(--verde-medio)}
+  .cc-op b{display:block;font-size:18px;margin-bottom:3px}.cc-op span{color:var(--mute);font-size:13.5px}`;
+  document.head.appendChild(st);
+})();
+function areaEscolha(){
+  document.body.classList.remove("gated");document.body.classList.add("cc-esc");
+  const logo=(document.querySelector("aside .logo")||{}).src||"",nome=(ACC.me&&ACC.me.name)||"";
+  $("view").innerHTML=`<div class="cc-escolha">${logo?`<img src="${logo}" alt="Casa Hiro">`:""}<h1>${nome?"Olá, "+esc(nome.split(" ")[0]):"Olá"}</h1><p class="sub">Onde você quer entrar?</p>
+   <button class="cc-op" data-cca="dp">${ic("users")}<div><b>Departamento Pessoal</b><span>Integrantes, ponto, escalas, folha e as demais telas do Hiro360.</span></div></button>
+   <button class="cc-op" data-cca="cuidados">${ic("heart")}<div><b>Central de Cuidados</b><span>Residentes do plantão: medicação, evolução, sinais vitais e rotina.</span></div></button>
+   ${window.HOST&&HOST.sair?`<button class="b sec sm" id="areasair" style="margin-top:10px">Sair</button>`:""}</div>`;
+  document.querySelectorAll("[data-cca]").forEach(b=>b.onclick=()=>{audit("area",b.dataset.cca);if(b.dataset.cca==="cuidados")return areaIrCentral();areaSet("dp");go("home")});
+  const s=$("areasair");if(s)s.onclick=()=>HOST.sair();
+  window.scrollTo(0,0);
+}
+/* sem área escolhida, qualquer tela mostra a escolha (o portão de acesso e o horário vêm antes) */
+const _goArea=go;
+go=function(r,keep){
+  document.body.classList.remove("cc-esc");
+  if(estadoAcesso()!=="ok"||(typeof xoFora==="function"&&xoFora())||areaAtual())return _goArea.apply(this,arguments);
+  ROUTE=r;areaEscolha();
+};
+/* no Departamento Pessoal, botão para ir à Central */
+const _dqArea=desenharQuem;
+desenharQuem=function(){
+  const out=_dqArea.apply(this,arguments);
+  try{const q=$("quem");if(q&&!$("qarea")){const b=document.createElement("button");b.className="b sec sm";b.id="qarea";b.style.cssText="width:100%;margin-top:8px";b.textContent="Ir para a Central de Cuidados";b.onclick=areaIrCentral;q.appendChild(b)}}catch(e){console.error(e)}
+  return out;
+};
+if(window.HOST&&HOST.sair){const _sairArea=HOST.sair;HOST.sair=function(){areaSet("");return _sairArea.apply(this,arguments)}}
+/* ================= FICHA CADASTRAL DO RESIDENTE (modelo em seções) =================
+   Uma ficha só para "Novo residente" e "Editar" no Departamento Pessoal e para o "Cadastro de Residente" da Central de Cuidados.
+   Grava no cadastro de sempre (config/residentes). Cartão SUS e religião vão para o perfil do residente (x_m_res.perfil),
+   os outros contatos para "Contatos e vínculos" (x_m_res.contatos) e a foto para x_foto_<id> — os mesmos lugares das outras telas. */
+const RF_CIVIL=["Solteiro(a)","Casado(a)","União estável","Divorciado(a)","Separado(a)","Viúvo(a)"];
+const RF_ESCOL=["Não alfabetizado(a)","Fundamental incompleto","Fundamental completo","Médio incompleto","Médio completo","Superior incompleto","Superior completo","Pós-graduação"];
+const RF_COR=["Branca","Preta","Parda","Amarela","Indígena","Não declarada"];
+const RF_GEN=["Mulher cisgênero","Homem cisgênero","Mulher trans","Homem trans","Não binário","Outra","Prefere não informar"];
+const RF_SEXO=["Não informar","Feminino","Masculino"];
+const RF_ATEND=["1 - Residente","2 - Centro-dia","3 - Curta permanência"];
+const RF_SANG=["A+","A-","B+","B-","AB+","AB-","O+","O-","Não sabe"];
+const RF_INST=["A própria pessoa","Família","Ministério Público","Poder Judiciário","Assistência social (CREAS/CRAS)","Hospital","Outro"];
+const RF_LIQ=["Normal (fina)","Néctar","Mel","Pudim"];
+const RF_PAG=["Boleto","PIX","Transferência","Cartão","Dinheiro","Débito automático"];
+const RF_RISCOS=["Queda","Broncoaspiração","Lesão por pressão","Broncoespasmo","Agressão","Fuga"];
+/* anamnese de ingresso (FOR-ADM-01): [chave, pergunta, o que detalhar, campo da ficha que já guarda o detalhe, risco que marca quando a resposta é Sim] */
+const RF_AQ={
+  saude:[["alergia","Tem alergia a medicamento, alimento ou material?","a quê e qual a reação","alergias"],["medcont","Usa medicação contínua?","os remédios ficam em “Medicamentos em uso”"],
+    ["covid","Já teve covid-19?","há quanto tempo"],["vacina","A vacinação está em dia?","traga a carteira de vacinação"],["caminha","Caminha sem ajuda?","se não: bengala, andador ou cadeira de rodas"],
+    ["cadeira","Usa cadeira de rodas?","consegue ficar em pé para a troca de roupa ou fralda?"],["queda","Já caiu nos últimos 12 meses?","quantas vezes e como","","Queda"],["fratura","Já teve fratura?","onde e quando"],
+    ["cirurgia","Já fez cirurgia?","qual e quando","cirurgias"],["lpp","Tem ou já teve lesão por pressão (escara)?","onde","","Lesão por pressão"],["hemat","Tem hematomas hoje?","onde"],
+    ["fralda","Usa fralda?","dia, noite ou ambos"],["itu","Tem infecção urinária com frequência?",""],["has","Tem pressão alta?",""],["dm","Tem diabetes?","usa comprimido ou insulina?"],
+    ["tireo","Tem doença da tireoide?","qual medicação"],["cardio","Tem problema no coração ou já teve infarto?","acompanhamento e há quanto tempo"],["respira","Tem doença respiratória ou já teve pneumonia?","qual e há quanto tempo"],
+    ["audit","Tem perda auditiva?","usa aparelho?"],["oculos","Usa óculos?",""],["fuma","Fuma?","quantos cigarros por dia"],["alcool","Tem histórico de uso abusivo de álcool?",""],["laudo","Trouxe laudo médico e exames anteriores?","quais"]],
+  alim:[["restr","Tem restrição alimentar?","quais alimentos","restricoes"],["engasga","Engasga ou se afoga com frequência?","com que frequência","","Broncoaspiração"],["supl","Usa suplemento alimentar?","qual"],
+    ["protese","Usa prótese dentária?","superior, inferior ou ambas"],["intestino","Tem intestino preso?","usa medicamento? qual"]],
+  cog:[["comunica","Comunica-se bem?",""],["dor","Consegue contar o que sente e onde dói?",""],["avc","Já teve AVC?","há quanto tempo"],["dorme","Dorme bem à noite?",""],
+    ["agita","Tem episódios de agitação?","em que horário ou situação"],["agress","Já teve episódios de agressividade?","em quais situações","","Agressão"],
+    ["contencao","Hoje usa proteção contra quedas, como grade ou cinto?","qual e quando"],["fuga","Já saiu de casa sem avisar ou se perdeu?","quando","","Fuga"],
+    ["convulsao","Já teve convulsões?","usa medicamento? qual"],["suicidio","Tem histórico de tentativa de suicídio?","quando"]]};
+const RF_DX=["Parkinson","Alzheimer","Outra demência","Depressão","Esquizofrenia"];
+const RF_CONJ=["Vive junto","Não vive junto","Falecido(a)","Separado(a) ou divorciado(a)","Não se aplica"];
+const RF_AJUDA=[["alimentação","Alimentação"],["mobilidade","Mobilidade"],["higiene","Higiene"],["outras","Outras"]];
+/* grau sugerido pela anamnese (RDC 502): comprometimento cognitivo ou ajuda em alimentação, mobilidade e higiene = III; ajuda em alguma = II; nenhuma = I.
+   A classificação oficial é da equipe, em até 48 horas do ingresso. */
+function rfGrauSugerido(ajuda,cog){
+  if(!cog)return null;
+  if(cog==="com")return 3;
+  const n=["alimentação","mobilidade","higiene"].filter(x=>ajuda.includes(x)).length;
+  if(n===3)return 3;
+  return n||ajuda.includes("outras")?2:1;
+}
+const rfPode=()=>["res","admres"].some(podeEd);
+(function(){
+  const st=document.createElement("style");
+  st.textContent=`.rf-ov .modal{max-width:1280px}
+  .rf-sec{border:1px solid var(--line);border-radius:10px;margin:10px 0;overflow:hidden}
+  .rf-sec>summary{cursor:pointer;background:var(--bg,#f6f7f6);padding:10px 14px;font-weight:600;font-size:14px}
+  .rf-g{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px 12px;padding:10px 14px 14px;align-items:end}
+  .rf-g label{margin-top:6px}.rf-g textarea{min-height:56px}
+  .rf-sn{display:flex;gap:16px;min-height:38px;align-items:center}.rf-sn label,.rf-ck{display:flex;gap:6px;align-items:center;font-weight:400;color:var(--ink);margin:0}
+  .rf-ck{min-height:38px}.rf-foto{width:96px;height:96px;border-radius:50%;object-fit:cover;background:var(--verde-palido);display:flex;align-items:center;justify-content:center;color:var(--verde-medio);font-weight:700;font-size:30px}
+  .rf-tab{grid-column:span 12}.rf-tab table{width:100%}
+  .rf-sn label{white-space:nowrap}
+  .rf-aq{width:100%}.rf-aq td{vertical-align:middle;padding:4px 6px}.rf-aq td:nth-child(2),.rf-aq td:nth-child(3),.rf-aq th:nth-child(2),.rf-aq th:nth-child(3){text-align:center;width:48px}.rf-aq input:not([type]){width:100%}
+  @media (max-width:760px){.rf-g>div{grid-column:span 12!important}}`;
+  document.head.appendChild(st);
+})();
+function resFicha(id){
+  const ed=id?resAll().find(x=>x.id===id):null;
+  const pre=(()=>{const p=window.RES_PRESET;window.RES_PRESET=null;return p||{}})();
+  const r=ed||{resp:{},meds:[],plano:{},gerarMens:true,diaVenc:10,sit:"Ativo",grau:1,entrada:hojeIso(),aguaKg:30,atendimento:RF_ATEND[0],...pre};
+  const rp=r.resp||{},ok=rfPode(),dis=ok?"":" disabled",XR=xmcfg("res"),perf=(ed&&(XR.perfil||{})[ed.id])||{};
+  const conts=ed?(XR.contatos||[]).filter(c=>c.res===ed.id):[];
+  const v0=k=>r[k]==null?"":r[k];
+  const C=(n,h)=>`<div style="grid-column:span ${n}">${h}</div>`;
+  const O=(lst,cur,vazio)=>{const L=lst.map(o=>Array.isArray(o)?o:[o,o]);if(cur!==""&&cur!=null&&!L.some(o=>String(o[0])===String(cur)))L.push([cur,cur]);
+    return (vazio!=null?`<option value="">${vazio}</option>`:"")+L.map(([v,l])=>`<option value="${esc(v)}" ${String(cur)===String(v)?"selected":""}>${esc(l)}</option>`).join("")};
+  const T=(n,k,l,x="",val)=>C(n,`<label>${l}</label><input id="rf_${k}" value="${esc(val!==undefined?val:v0(k))}" ${x}${dis}>`);
+  const S=(n,k,l,lst,vazio,val)=>C(n,`<label>${l}</label><select id="rf_${k}"${dis}>${O(lst,val!==undefined?val:v0(k),vazio)}</select>`);
+  const A=(n,k,l,x="",val)=>C(n,`<label>${l}</label><textarea id="rf_${k}" ${x}${dis}>${esc(val!==undefined?val:v0(k))}</textarea>`);
+  const SN=(n,k,l,cur)=>C(n,`<label>${l}</label><div class="rf-sn"><label><input type="radio" name="rf_${k}" value="1" ${cur?"checked":""}${dis}> Sim</label><label><input type="radio" name="rf_${k}" value="" ${cur?"":"checked"}${dis}> Não</label></div>`);
+  const CK=(n,k,l,cur)=>C(n,`<label class="rf-ck"><input type="checkbox" id="rf_${k}" ${cur?"checked":""}${dis}><span>${l}</span></label>`);
+  const SEC=(t,h,aberta=true)=>`<details class="rf-sec" ${aberta?"open":""}><summary>${t}</summary><div class="rf-g">${h}</div></details>`;
+  const foto0=ed&&typeof xrFoto==="function"?xrFoto(ed.id):"",fotoTag=f=>f&&/^data:image\//.test(f)?`<img class="rf-foto" src="${esc(f)}" alt="">`:`<div class="rf-foto">${esc((v0("nome")||"?").slice(0,1).toUpperCase())}</div>`;
+  const riscos=r.riscos||[];
+  const an=r.anam||{},aq=an.q||{},abreAn=!ed;
+  const RD=(n,k,l,lst,cur)=>C(n,`<label>${l}</label><div class="rf-sn" style="flex-wrap:wrap">${lst.map(o=>{const[a,t]=Array.isArray(o)?o:[o,o];return `<label><input type="radio" name="rf_${k}" value="${esc(a)}" ${cur===a?"checked":""}${dis}> ${esc(t)}</label>`}).join("")}</div>`);
+  const CKM=(n,l,at,lst,cur)=>C(n,`<label>${l}</label><div class="rf-sn" style="flex-wrap:wrap">${lst.map(o=>{const[a,t]=Array.isArray(o)?o:[o,o];return `<label><input type="checkbox" data-${at}="${esc(a)}" ${(cur||[]).includes(a)?"checked":""}${dis}> ${esc(t)}</label>`}).join("")}</div>`);
+  const QT=L=>C(12,`<div class="wrap"><table class="rf-aq"><thead><tr><th>Pergunta</th><th>Sim</th><th>Não</th><th>Se sim, conte mais</th></tr></thead><tbody>${L.map(([k,l,h,map])=>{const q=aq[k]||{},cur=q.r||(map&&r[map]?"s":"");
+    return `<tr><td>${esc(l)}</td><td><input type="radio" name="rf_aq_${k}" value="s" ${cur==="s"?"checked":""} aria-label="Sim"${dis}></td><td><input type="radio" name="rf_aq_${k}" value="n" ${cur==="n"?"checked":""} aria-label="Não"${dis}></td><td><input id="rf_${map||"aqd_"+k}" value="${esc(map?v0(map):(q.d||""))}" placeholder="${esc(h)}"${dis}></td></tr>`}).join("")}</tbody></table></div>`);
+  const grauTxt=(s,atual)=>s?`Pela anamnese, a sugestão é <b>${GRAU_CURTO[s]}</b>. A classificação oficial fica no campo “Grau de dependência (RDC 502)”, em “Saúde e institucionalização”, e é feita pela equipe em até 48 horas do ingresso.${ok&&s!==atual?` <button class="b sec sm" type="button" id="rfgrauusa">Usar ${GRAU_CURTO[s]}</button>`:""}`:"Marque a condição cognitiva e as atividades em que precisa de ajuda para ver o grau sugerido.";
+  const medsHtml=()=>{const rr=ed?(resAll().find(x=>x.id===ed.id)||r):r,M=(rr.meds||[]).filter(m=>!m.fim||m.fim>=hojeIso());
+    return M.length?`<div class="wrap"><table><thead><tr><th>Medicamento</th><th>Dose e via</th><th>Horários</th><th>Início</th><th>Observação / posologia</th><th>Estoque</th></tr></thead><tbody>${M.map(m=>`<tr><td><b>${esc(m.nome)}</b>${m.controlado?` <span class="pill s-pendencia">controlado</span>`:""}</td><td>${esc([m.dose,m.via].filter(Boolean).join(" · ")||"—")}</td><td>${esc(m.horarios||"—")}</td><td>${m.inicio?esc(brDate(m.inicio)):"—"}</td><td>${esc(m.obs||"")}</td><td>${esc(medEstTxt(m))}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">Nenhum medicamento em uso.</div>`};
+  const linhaCt=c=>`<div class="rf-g" data-rfct="${esc(c.id||"")}" style="padding:0 14px">${C(3,`<label>Nome</label><input class="rfcn" value="${esc(c.nome||"")}"${dis}>`)}${C(2,`<label>Parentesco</label><input class="rfcp" value="${esc(c.parent||"")}"${dis}>`)}${C(2,`<label>Telefone</label><input class="rfct" value="${esc(c.tel||"")}"${dis}>`)}${C(3,`<label>Endereço</label><input class="rfcd" value="${esc(c.end||"")}"${dis}>`)}${C(2,`<label class="rf-ck"><input type="checkbox" class="rfce" ${c.papel==="Emergência"?"checked":""}${dis}><span>Emergencial</span></label>`)}</div>`;
+  const ctVazias=Array.from({length:Math.max(1,3-conts.length)},()=>({}));
+  const html=`<h3>${ed?"Ficha do residente — "+esc(resNome(ed)):"Cadastro de residente"}</h3><p class="sub" style="margin:0 0 6px">Campos com * são obrigatórios.${ok?"":" Você pode consultar, mas seu perfil não permite alterar o cadastro."}</p>
+  ${SEC("Dados do residente",
+    C(12,`<div style="display:flex;gap:14px;align-items:center"><span id="rffotov">${fotoTag(foto0)}</span>${ok?`<div><label>Foto do residente</label><input type="file" id="rffoto" accept="image/*"><div class="sub">A foto é reduzida automaticamente.</div></div>`:""}</div>`)+
+    T(6,"nome","Nome completo *")+T(3,"rg","RG")+C(3,`<label>CPF${ed?"":" *"}</label><input id="rf_cpf" value="${esc(v0("cpf"))}" inputmode="numeric"${dis}><label class="rf-ck" style="min-height:0;margin-top:4px"><input type="checkbox" id="rf_cpfnao" ${r.cpfNao?"checked":""}${dis}><span>Não tem CPF</span></label>`)+
+    T(4,"profissao","Profissão")+S(2,"civil","Estado civil",RF_CIVIL,"—")+T(2,"tel","Telefone")+T(2,"nasc","Nascimento *","type=\"date\"")+T(2,"entrada","Entrada na casa *","type=\"date\"")+
+    T(2,"cep","CEP",'inputmode="numeric"')+T(5,"endereco","Endereço",'placeholder="Rua, número - bairro"')+T(4,"cidade","Cidade")+T(1,"uf","UF",'maxlength="2"')+
+    T(3,"natPais","Naturalidade — país")+T(3,"natCidade","Naturalidade — cidade")+T(2,"natUf","Naturalidade — UF",'maxlength="2"')+S(2,"sexo","Sexo",RF_SEXO)+S(2,"escolaridade","Escolaridade",RF_ESCOL,"—")+
+    S(3,"cor","Cor/raça",RF_COR,"—")+T(3,"apelido","Como gosta de ser chamado(a)",'placeholder="Ex.: Dona Maria"')+T(3,"nomeSocial","Nome social (se houver)")+S(3,"genero","Identidade de gênero",RF_GEN,"—")+
+    T(4,"mae","Nome da mãe")+T(4,"pai","Nome do pai")+T(2,"quarto","Quarto ou leito")+S(2,"atendimento","Atendimento",RF_ATEND)+
+    T(2,"peso","Peso (kg)",'inputmode="decimal"')+T(2,"calcado","Nº do calçado",'inputmode="numeric"')+T(2,"aguaKg","mL de água por kg",'inputmode="numeric"')+SN(2,"filhos","Possui filhos?",!!r.filhos)+T(2,"filhosQtd","Quantos?",'inputmode="numeric"')+
+    S(3,"sit","Situação",RES_SIT)+T(3,"saida","Saída (se houver)",'type="date"')+CK(6,"imagemOk","Autorização escrita de uso de imagem assinada",!!r.imagemOk)+
+    T(6,"conjuge","Cônjuge (nome)","",an.conjuge||"")+S(6,"conjSit","Situação do cônjuge",RF_CONJ,"—",an.conjSit||""))}
+  ${SEC("Medicamentos em uso",`<div class="rf-tab" id="rfmeds">${medsHtml()}</div>`+(!ed?C(12,`<div class="sub">Salve a ficha para incluir os medicamentos.</div>`):ok?
+    T(3,"mdn","Novo medicamento","",'')+T(2,"mdd","Dose",'placeholder="Ex.: 50 mg"','')+T(2,"mdv","Via",'placeholder="Ex.: oral"','')+T(2,"mdh","Horários",'placeholder="Ex.: 8h e 20h"','')+T(3,"mdi","Início",'type="date"',hojeIso())+
+    T(7,"mdo","Observação / posologia","",'')+CK(3,"mdc","Controlado (dupla conferência)",false)+C(2,`<button class="b sec" id="rfmedadd" type="button">Adicionar medicamento</button>`):""))}
+  ${SEC("Saúde e institucionalização",
+    SN(2,"temPlano","Possui plano de saúde?",!!r.planoSaude)+T(10,"planoSaude","Qual?")+SN(2,"temDoenca","Possui alguma doença?",!!r.doencas)+T(10,"doencas","Quais?")+
+    S(2,"tipoSang","Tipo sanguíneo",RF_SANG,"—")+C(4,`<label>Procedência</label><div class="rf-sn">${["Residência","Hospital","Instituição"].map(p=>`<label><input type="radio" name="rf_procedencia" value="${p}" ${r.procedencia===p?"checked":""}${dis}> ${p}</label>`).join("")}</div>`)+T(3,"procQual","Qual?")+S(3,"instPor","A institucionalização foi determinada por",RF_INST,"Selecione")+
+    T(4,"instOutro","Se “Outro”, quem determinou?")+T(8,"motivoInst","Motivo da institucionalização (informado pelo residente e/ou familiares)")+
+    T(4,"hospital","Em emergência, para qual hospital encaminhar?")+C(3,`<label>Grau de dependência (RDC 502) *</label><select id="rf_grau"${dis}>${[1,2,3].map(k=>`<option value="${k}" ${+r.grau===k?"selected":""}>${GRAU_CURTO[k]} — ${k===1?"independente":k===2?"até 3 atividades":"todas as atividades"}</option>`).join("")}</select>`)+
+    T(2,"sus","Cartão SUS",'inputmode="numeric"',perf.cns||"")+T(1,"ubs","ID UBS")+T(2,"nis","Número do NIS",'inputmode="numeric"')+
+    T(2,"nisData","Atualização do NIS",'type="date"')+S(3,"dieta","Dieta",typeof DIETAS!=="undefined"?DIETAS:["Geral"],"Selecione")+S(3,"liquido","Consistência de líquidos",RF_LIQ,"Selecione")+T(4,"funerarioContato","Contato funerário")+
+    A(6,"funerarioPlano","Plano funerário")+A(6,"padraoEvo","Padrão atual da evolução do residente")+
+    C(12,`<label>Riscos</label><div class="rf-sn" style="flex-wrap:wrap">${RF_RISCOS.map(x=>`<label><input type="checkbox" data-rfrisco="${esc(x)}" ${riscos.includes(x)?"checked":""}${dis}> ${x}</label>`).join("")}</div>`)+
+    A(6,"cuidados","Cuidados com o residente",'style="border-color:#c62828"')+A(6,"diag","Diagnóstico médico",'style="border-color:#1565c0"')+
+    A(12,"implantes","Implantes")+C(12,`<div class="sub">Alergias e cirurgias ficam na anamnese (Saúde geral); restrições alimentares, em Alimentação.</div>`))}
+  ${SEC("Anamnese de ingresso — quem é a pessoa que chega",C(12,`<div class="sub">Ficha FOR-ADM-01: preenchida com a família ou o responsável, com apoio da enfermagem; a pessoa idosa participa sempre que possível. O que já foi pedido nas outras partes desta ficha não se repete aqui.</div>`)+
+    T(3,"anData","Data da avaliação",'type="date"',an.data||(ed?"":hojeIso()))+C(9,"")+A(12,"anHab","Hábitos (sono, rotina, fumo, bebida)","",an.habitos||"")+A(12,"anPref","Preferências (música, fé, leitura, jardim, cozinha, programas)","",an.prefs||"")+
+    A(12,"anHist","Breve história de vida (trajetória, família, ofício, o que dá sentido ao dia e o que não pode faltar no cuidado)",'style="min-height:90px"',an.historia||""),abreAn)}
+  ${SEC("Anamnese de ingresso — saúde geral",QT(RF_AQ.saude)+T(6,"anMed","Médico responsável","",an.medico||"")+T(6,"anMedTel","Telefone do médico","",an.medicoTel||"")+
+    C(12,`<div class="sub">Plano de saúde, UBS e hospital de referência ficam em “Saúde e institucionalização”. Ao marcar Sim em queda, lesão por pressão, engasgo, agressividade ou fuga, o risco é marcado também.</div>`),abreAn)}
+  ${SEC("Anamnese de ingresso — alimentação",RD(6,"anVia","Via de alimentação",["Oral","Sonda nasogástrica","Gastrostomia"],an.via)+RD(6,"anConsist","Consistência",["Normal","Branda","Amassada","Pastosa"],an.consist)+
+    T(3,"anAgua","Água por dia (média de copos)",'inputmode="numeric"',an.agua??"")+RD(3,"anComeSo","Come sem ajuda?",["Sim","Não"],an.comeSo)+C(6,"")+QT(RF_AQ.alim),abreAn)}
+  ${SEC("Anamnese de ingresso — cognição, comportamento e sono",RD(12,"anConsc","Consciência",["Consciente e orientada","Às vezes desorientada","Desorientada"],an.consc)+QT(RF_AQ.cog)+
+    CKM(8,"Diagnósticos (marque os que constam do laudo)","rfdx",RF_DX,an.dx)+RD(4,"anDxCtrl","Sintomas controlados?",["Sim","Em parte","Não"],an.dxCtrl)+
+    C(12,`<div class="sub">Outros diagnósticos: use o campo “Diagnóstico médico”, em “Saúde e institucionalização”.</div>`),abreAn)}
+  ${SEC("Anamnese de ingresso — grau de dependência",C(12,`<div class="sub">A família informa o que consta do laudo; a equipe confirma na avaliação de ingresso.</div>`)+RD(6,"anGrauLaudo","Grau no laudo médico",["I","II","III","Não consta"],an.grauLaudo)+
+    RD(6,"anCog","Condição cognitiva",[["sem","Sem comprometimento"],["com","Com comprometimento"]],an.cog)+CKM(6,"Precisa de ajuda em","rfaj",RF_AJUDA,an.ajuda)+T(6,"anAjOut","Outras — quais?","",an.ajudaOutras||"")+
+    C(12,`<div class="callout" id="rfgrausug">${grauTxt(rfGrauSugerido(an.ajuda||[],an.cog||""),+r.grau)}</div><div class="sub" style="margin-top:6px">Grau I: independente, mesmo com bengala ou andador. Grau II: ajuda em até três atividades de autocuidado (alimentação, mobilidade, higiene), sem comprometimento cognitivo ou com alteração controlada. Grau III: ajuda em todas as atividades de autocuidado ou comprometimento cognitivo. O Centro-Dia e o Acolhimento Temporário atendem os Graus I e II.</div>`),abreAn)}
+  ${SEC("Anamnese de ingresso — quem prestou as informações e assinaturas",RD(12,"anInfTipo","Quem prestou as informações",["Pessoa idosa","Familiar","Responsável legal ou curador"],an.infTipo)+
+    T(6,"anInfNome","Nome de quem prestou as informações","",an.infNome||"")+T(6,"anInfDoc","CPF ou RG de quem prestou","",an.infDoc||"")+T(6,"anEqNome","Equipe Casa Hiro — nome","",an.eqNome||(ed?"":ccQuemFicha()))+T(6,"anEqDoc","Equipe Casa Hiro — registro profissional","",an.eqDoc||"")+
+    RD(12,"anAssin","Assinatura",["Ainda não assinada","Em papel","Eletrônica"],an.assin||"Ainda não assinada")+
+    C(12,`<div class="sub">Quem informa declara que os dados são completos e verdadeiros e que avisará a equipe de qualquer mudança de saúde. Os dados de saúde são tratados pela Casa Hiro para o cuidado, conforme a LGPD. Quando a pessoa idosa não puder assinar, assina o responsável legal, com registro da manifestação de vontade dela no prontuário.</div>`),abreAn)}
+  ${SEC("Responsável legal (contato 1, responsável principal)",RD(12,"repLegal","Representante legal",["A própria pessoa","Outra pessoa"],an.repLegal)+T(5,"rrn","Nome","",rp.nome||"")+T(3,"rrp","Parentesco","",rp.parent||"")+T(4,"rrc","CPF",'inputmode="numeric"',rp.cpf||"")+T(4,"rrt","Telefone","",rp.tel||"")+T(8,"rre","E-mail",'type="email"',rp.email||"")+T(12,"rrend","Endereço","",rp.end||"")+
+    SN(3,"curatela","Curatela ou decisão apoiada?",!!an.curatela)+T(9,"curador","Nome do curador ou apoiador (traga a decisão judicial)","",an.curador||""))}
+  ${ok?SEC("Dados financeiros",T(3,"contratoIni","Início do contrato",'type="date"')+T(3,"contratoFim","Término do contrato",'type="date"')+T(2,"diaVenc","Dia do vencimento",'inputmode="numeric"')+T(2,"mensalidade","Mensalidade (R$)",'inputmode="decimal"',r.mensalidade?String(r.mensalidade).replace(".",","):"")+T(2,"renda","Renda (R$)",'inputmode="decimal"',r.renda?String(r.renda).replace(".",","):"")+
+    T(6,"rendaObs","Observação sobre a renda",'placeholder="Ex.: recebe um salário mínimo"')+S(3,"formaPag","Forma de pagamento",RF_PAG,"Selecione")+CK(12,"gerarMens","Lançar a mensalidade todo mês em Contas a receber (sem data para acabar)",r.gerarMens!==false),false):""}
+  <details class="rf-sec"><summary>Outros contatos (contato 2 da anamnese: emergência, obrigatório)</summary><div style="padding:6px 0 12px" id="rfcts">${conts.map(linhaCt).join("")}${ctVazias.map(linhaCt).join("")}</div>${ok?`<div style="padding:0 14px 12px"><button class="b sec sm" id="rfctmais" type="button">+ Mais um contato</button> <span class="sub">Ficam também em “Contatos e vínculos”. Apague o nome para tirar um contato.</span></div>`:""}</details>
+  ${SEC("Valores e crenças",SN(2,"relPossui","Possui religião?",!!(perf.religiao||r.relPossui))+T(4,"religiao","Qual religião","",perf.religiao||"")+SN(2,"relPratica","Praticante?",!!r.relPratica)+SN(2,"relRestr","Restrições religiosas?",!!r.relRestr)+T(12,"relRestrQuais","Especificar as restrições"),false)}
+  ${SEC("Observações",A(12,"obs","Observações gerais"),false)}
+  <div class="err" id="rferr"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;position:sticky;bottom:-22px;background:var(--card);padding:10px 0"><button class="b sec" id="rfcx">${ok?"Cancelar":"Fechar"}</button>${ok?`<button class="b" id="rfsv">Salvar</button>`:""}</div>`;
+  // janela própria (sem fechar ao clicar fora, para não perder o que foi digitado)
+  const ov=document.createElement("div");ov.className="ov rf-ov";ov.innerHTML=`<div class="modal" role="dialog">${html}</div>`;document.body.appendChild(ov);mountSteppers(ov);
+  const g=s=>ov.querySelector(s);
+  g("#rfcx").onclick=()=>ov.remove();
+  if(!ok)return ov;
+  // campos "Qual?" só valem quando a resposta é Sim
+  const liga=(k,alvo)=>{const f=()=>{const s=g(`input[name="rf_${k}"]:checked`),on=!!(s&&s.value);alvo.forEach(a=>{const e=g("#rf_"+a);if(e)e.disabled=!on})};ov.querySelectorAll(`input[name="rf_${k}"]`).forEach(i=>i.onchange=f);f()};
+  liga("temPlano",["planoSaude"]);liga("temDoenca",["doencas"]);liga("filhos",["filhosQtd"]);liga("relPossui",["religiao"]);liga("relRestr",["relRestrQuais"]);liga("curatela",["curador"]);
+  // anamnese: Sim em queda, engasgo etc. marca o risco; grau sugerido acompanha as respostas
+  [...RF_AQ.saude,...RF_AQ.alim,...RF_AQ.cog].filter(q=>q[4]).forEach(([k,,,,risco])=>ov.querySelectorAll(`input[name="rf_aq_${k}"]`).forEach(i=>i.addEventListener("change",()=>{if(i.checked&&i.value==="s"){const c=ov.querySelector(`[data-rfrisco="${risco}"]`);if(c)c.checked=true}})));
+  const grauSug=()=>{const s=rfGrauSugerido([...ov.querySelectorAll("[data-rfaj]:checked")].map(i=>i.getAttribute("data-rfaj")),(g('input[name="rf_anCog"]:checked')||{}).value||"");
+    const box=g("#rfgrausug");box.innerHTML=grauTxt(s,+g("#rf_grau").value);const u=g("#rfgrauusa");if(u)u.onclick=()=>{g("#rf_grau").value=String(s);grauSug();toast("Grau ajustado no cadastro. Lembre de salvar.")}};
+  ov.querySelectorAll('[data-rfaj],input[name="rf_anCog"]').forEach(i=>i.addEventListener("change",grauSug));g("#rf_grau").addEventListener("change",grauSug);grauSug();
+  {const ip=g("#rf_instPor"),f=()=>{g("#rf_instOutro").disabled=ip.value!=="Outro"};ip.onchange=f;f()}
+  {const c=g("#rf_cpfnao"),f=()=>{g("#rf_cpf").disabled=c.checked};c.onchange=f;f()}
+  let fotoNova="";
+  const fi=g("#rffoto");if(fi)fi.onchange=async()=>{if(!fi.files[0])return;try{fotoNova=await xrFotoRedimensiona(fi.files[0]);g("#rffotov").innerHTML=fotoTag(fotoNova)}catch(e){console.error(e);fotoNova="";fi.value="";toast("Não foi possível usar a foto: "+e.message,true)}};
+  g("#rfctmais").onclick=()=>{g("#rfcts").insertAdjacentHTML("beforeend",linhaCt({}))};
+  const ma=g("#rfmedadd");if(ma)ma.onclick=()=>{
+    const nome=g("#rf_mdn").value.trim();if(!nome){g("#rf_mdn").focus();return toast("Informe o nome do medicamento.",true)}
+    const m={id:uid8(),nome,dose:g("#rf_mdd").value.trim(),via:g("#rf_mdv").value.trim(),horarios:g("#rf_mdh").value.trim(),inicio:g("#rf_mdi").value,obs:g("#rf_mdo").value.trim(),fim:"",controlado:g("#rf_mdc").checked,estoque:""};
+    resSave(resAll().map(x=>x.id===ed.id?{...x,meds:[...(x.meds||[]),m]}:x));
+    ["mdn","mdd","mdv","mdh","mdo"].forEach(k=>g("#rf_"+k).value="");g("#rf_mdc").checked=false;g("#rfmeds").innerHTML=medsHtml();toast("Medicamento adicionado.");
+  };
+  g("#rfsv").onclick=()=>{
+    const v=k=>{const e=g("#rf_"+k);return e&&!e.disabled?e.value.trim():""},ck=k=>!!(g("#rf_"+k)||{}).checked,sn=k=>{const e=g(`input[name="rf_${k}"]:checked`);return !!(e&&e.value)};
+    const er=m=>{const e=g("#rferr");e.textContent=m;e.scrollIntoView({block:"nearest"})};
+    const num=x=>{x=String(x||"").replace(/\s|R\$/g,"");if(x.includes(","))x=x.replace(/\./g,"").replace(",",".");return x===""?0:+x};
+    const rv=k=>{const e=g(`input[name="rf_${k}"]:checked`);return e?e.value:""},marcados=at=>[...ov.querySelectorAll(`[data-${at}]:checked`)].map(i=>i.getAttribute("data-"+at));
+    const sit=g("#rf_sit").value,hj=hojeIso(),dOk=(x,min,max)=>!x||(/^\d{4}-\d{2}-\d{2}$/.test(x)&&x>=min&&x<=max);
+    if(!v("nome"))return er("Informe o nome completo.");
+    if(v("cpf")&&!validCPF(v("cpf")))return er("CPF do residente inválido.");
+    if(!ed&&!v("cpf")&&!ck("cpfnao"))return er("Informe o CPF ou marque “Não tem CPF”.");
+    if(v("rrc")&&!validCPF(v("rrc")))return er("CPF do responsável inválido.");
+    if(!v("nasc"))return er("Informe a data de nascimento.");if(!v("entrada"))return er("Informe a data de entrada na casa.");
+    if(!dOk(v("nasc"),"1900-01-01",hj))return er("Confira a data de nascimento (não pode ser futura nem anterior a 1900).");
+    for(const[k,l]of[["entrada","entrada"],["saida","saída"],["contratoIni","início do contrato"],["contratoFim","término do contrato"],["nisData","atualização do NIS"],["anData","avaliação"]])if(!dOk(v(k),"1990-01-01","2100-12-31"))return er(`Confira a data de ${l} (ano inválido).`);
+    if(v("saida")&&v("saida")<v("entrada"))return er("A saída não pode ser anterior à entrada.");
+    if((sit==="Desligado"||sit==="Óbito")&&!v("saida"))return er("Informe a data de saída.");
+    if(v("sus")&&typeof xrCns==="function"&&!xrCns(v("sus")))return er("Número do cartão SUS inválido (confira os 15 dígitos).");
+    for(const[k,l,max]of[["mensalidade","a mensalidade",1e7],["renda","a renda",1e7],["peso","o peso",400],["aguaKg","os mL de água por kg",200],["filhosQtd","quantos filhos",40],["calcado","o nº do calçado",60],["anAgua","os copos de água por dia",60]]){const n=num(v(k));if(!isFinite(n)||n<0||n>max)return er(`Confira ${l} (valor inválido).`)}
+    if(v("diaVenc")&&!(+v("diaVenc")>=1&&+v("diaVenc")<=31))return er("O dia de vencimento deve ficar entre 1 e 31.");
+    for(const k of["uf","natUf"])if(v(k)&&!/^[A-Za-z]{2}$/.test(v(k)))return er("A UF tem 2 letras (ex.: SP).");
+    if(sn("curatela")&&!v("curador"))return er("Curatela ou decisão apoiada: informe o nome do curador ou apoiador.");
+    if(g("#rfsv").dataset.busy)return;
+    const nrm=x=>estNorm(x||"").replace(/\s+/g," ").trim(),avisos=[];
+    if(!ed){const L=resAll();
+      if(L.some(x=>nrm(x.nome)===nrm(v("nome"))))avisos.push("Já existe um residente com este nome.");
+      if(v("quarto")&&L.some(x=>resAtivo(x)&&nrm(x.quarto)===nrm(v("quarto"))&&!/(coletivo|enfermaria)/.test(nrm(x.quarto))))avisos.push("O quarto "+v("quarto")+" já tem outro residente ativo.");
+      if(![...ov.querySelectorAll("[data-rfct]")].some(l=>l.querySelector(".rfcn").value.trim()&&l.querySelector(".rfce").checked))avisos.push("Falta o contato de emergência (contato 2 da anamnese, obrigatório) em “Outros contatos”.")}
+    const grava=()=>{
+      g("#rfsv").dataset.busy="1";
+      const rid=ed?ed.id:uid8(),base=(ed&&resAll().find(x=>x.id===ed.id))||r;
+      const novo={...base,id:rid,nome:v("nome"),apelido:v("apelido"),nomeSocial:v("nomeSocial"),nasc:v("nasc"),cpf:ck("cpfnao")?"":v("cpf"),cpfNao:ck("cpfnao"),rg:v("rg"),profissao:v("profissao"),civil:v("civil"),tel:v("tel"),
+        cep:v("cep"),endereco:v("endereco"),cidade:v("cidade"),uf:v("uf").toUpperCase(),natPais:v("natPais"),natCidade:v("natCidade"),natUf:v("natUf").toUpperCase(),sexo:v("sexo"),escolaridade:v("escolaridade"),cor:v("cor"),genero:v("genero"),
+        mae:v("mae"),pai:v("pai"),quarto:v("quarto"),atendimento:v("atendimento"),peso:v("peso")?num(v("peso")):"",calcado:v("calcado"),aguaKg:v("aguaKg")?num(v("aguaKg")):"",filhos:sn("filhos"),filhosQtd:sn("filhos")&&v("filhosQtd")?num(v("filhosQtd")):"",
+        sit,entrada:v("entrada"),saida:v("saida"),imagemOk:ck("imagemOk"),
+        planoSaude:sn("temPlano")?v("planoSaude"):"",doencas:sn("temDoenca")?v("doencas"):"",tipoSang:v("tipoSang"),procedencia:(g('input[name="rf_procedencia"]:checked')||{}).value||"",procQual:v("procQual"),instPor:v("instPor"),instOutro:v("instOutro"),motivoInst:v("motivoInst"),
+        hospital:v("hospital"),grau:+g("#rf_grau").value,ubs:v("ubs"),nis:v("nis"),nisData:v("nisData"),dieta:v("dieta"),liquido:v("liquido"),funerarioContato:v("funerarioContato"),funerarioPlano:v("funerarioPlano"),padraoEvo:v("padraoEvo"),
+        riscos:[...ov.querySelectorAll("[data-rfrisco]:checked")].map(i=>i.dataset.rfrisco),cuidados:v("cuidados"),diag:v("diag"),cirurgias:v("cirurgias"),implantes:v("implantes"),alergias:v("alergias"),restricoes:v("restricoes"),
+        resp:{...(base.resp||{}),nome:v("rrn"),parent:v("rrp"),tel:v("rrt"),email:v("rre"),cpf:v("rrc"),end:v("rrend")},
+        anam:{...(base.anam||{}),data:v("anData"),conjuge:v("conjuge"),conjSit:v("conjSit"),repLegal:rv("repLegal"),curatela:sn("curatela"),curador:v("curador"),habitos:v("anHab"),prefs:v("anPref"),historia:v("anHist"),
+          q:Object.fromEntries([...RF_AQ.saude,...RF_AQ.alim,...RF_AQ.cog].map(([k,,,map])=>[k,{r:rv("aq_"+k),...(map?{}:{d:v("aqd_"+k)})}]).filter(([,q])=>q.r||q.d)),
+          medico:v("anMed"),medicoTel:v("anMedTel"),via:rv("anVia"),consist:rv("anConsist"),agua:v("anAgua")?num(v("anAgua")):"",comeSo:rv("anComeSo"),consc:rv("anConsc"),dx:marcados("rfdx"),dxCtrl:rv("anDxCtrl"),
+          grauLaudo:rv("anGrauLaudo"),cog:rv("anCog"),ajuda:marcados("rfaj"),ajudaOutras:v("anAjOut"),infTipo:rv("anInfTipo"),infNome:v("anInfNome"),infDoc:v("anInfDoc"),eqNome:v("anEqNome"),eqDoc:v("anEqDoc"),assin:rv("anAssin")},
+        contratoIni:v("contratoIni"),contratoFim:v("contratoFim"),diaVenc:+v("diaVenc")||10,mensalidade:num(v("mensalidade")),renda:num(v("renda")),rendaObs:v("rendaObs"),formaPag:v("formaPag"),gerarMens:ck("gerarMens"),
+        relPossui:sn("relPossui"),relPratica:sn("relPratica"),relRestr:sn("relRestr"),relRestrQuais:sn("relRestr")?v("relRestrQuais"):"",obs:v("obs")};
+      // put() só avisa e não grava quando os dados não carregaram ou o perfil não pode: confere antes, para não dizer "salvo" sem ter salvo
+      if(!dadosCarregados())return delete g("#rfsv").dataset.busy,er("Aguarde o sistema terminar de carregar os dados e tente de novo.");
+      const nega=[["residentes","o cadastro"],["x_m_res","os contatos e o perfil"]].concat(fotoNova?[["x_foto_"+rid,"a foto"]]:[]).find(([id])=>!escritaOk("config",id));
+      if(nega)return delete g("#rfsv").dataset.busy,er("Seu perfil não permite alterar "+nega[1]+". Nada foi salvo.");
+      try{
+        novo.recId=resMensalidade(novo)||novo.recId||null;
+        resSave(ed?resAll().map(x=>x.id===rid?novo:x):[...resAll(),novo]);
+        // perfil (cartão SUS, religião) e outros contatos: mesmos registros das telas do Departamento Pessoal
+        const X=xmcfg("res"),P=X.perfil||{},p0=P[rid]||{},rel=sn("relPossui")?v("religiao"):"",patch={};
+        if((p0.cns||"")!==v("sus")||(p0.religiao||"")!==rel)patch.perfil={...P,[rid]:{...p0,cns:v("sus"),religiao:rel,atualizadoEm:hj}};
+        let CT=(X.contatos||[]).slice(),mudou=false;
+        ov.querySelectorAll("[data-rfct]").forEach(l=>{
+          const cid=l.dataset.rfct,nome=l.querySelector(".rfcn").value.trim(),tel=l.querySelector(".rfct").value.trim(),em=l.querySelector(".rfce").checked,parent=l.querySelector(".rfcp").value.trim(),end=l.querySelector(".rfcd").value.trim();
+          if(cid){const a=CT.find(c=>c.id===cid&&c.res===rid);if(!a)return;
+            if(!nome){CT=CT.filter(c=>c.id!==cid);mudou=true;return}
+            const papel=em?"Emergência":(a.papel==="Emergência"?"Outro":a.papel);
+            if(a.nome!==nome||(a.tel||"")!==tel||a.papel!==papel||(a.parent||"")!==parent||(a.end||"")!==end){CT=CT.map(c=>c.id===cid?{...c,nome,tel,papel,parent,end}:c);mudou=true}}
+          else if(nome){CT.push({id:uid8(),res:rid,nome,parent,end,tel,email:"",papel:em?"Emergência":"Outro",prio:em?1:"",visita:"livre",em:hj,por:ccQuemFicha()});mudou=true}
+        });
+        if(mudou)patch.contatos=CT;
+        if(Object.keys(patch).length)xmsave("res",patch);
+        if(fotoNova)xcfgSave("foto_"+rid,{d:fotoNova});
+        if(!ed&&typeof esperaAdmitido==="function")esperaAdmitido(novo);
+      }catch(e){console.error(e);delete g("#rfsv").dataset.busy;return er("Não foi possível salvar: "+e.message)}
+      ov.remove();toast(ed?"Ficha do residente salva.":"Residente cadastrado.");go(ROUTE,true);
+    };
+    if(avisos.length){g("#rfsv").dataset.busy="1";askConfirm(avisos.join(" ")+" Salvar mesmo assim?","Salvar mesmo assim").then(sim=>{delete g("#rfsv").dataset.busy;if(sim)grava()})}else grava();
+  };
+  return ov;
+}
+const ccQuemFicha=()=>(typeof f4Quem==="function"&&f4Quem())||"";
+/* "Novo residente" e "Editar" do Departamento Pessoal passam a abrir esta ficha (o registro de quem abriu continua) */
+openResidente=function(id){try{if(id)audit("visu",resNome(resAll().find(r=>r.id===id)||{}))}catch(e){}return resFicha(id)};
+/* ================= PAISI — Plano de Atenção Integral à Saúde do Idoso =================
+   Um plano por residente, em config/x_m_pres.paisi[<id do residente>]. Para ninguém digitar duas vezes:
+   - o que já está na ficha cadastral (nome, nascimento, estado civil, plano de saúde, diagnóstico, remédios, SUS...)
+     aparece preenchido e travado; para mudar, abre-se a ficha (botão "Abrir ficha cadastral");
+   - o que dá para aproveitar (vacinas registradas, motivo da institucionalização, riscos, responsável e contatos,
+     hospital de emergência) vem sugerido nos campos do plano enquanto eles estiverem vazios.
+   Editar: quem edita o Prontuário. Cuidador(a) só consulta. */
+const PAISI_TABS=[["dados","Dados básicos"],["rede","Situação e rede de apoio"],["metas","Metas"],["acomp","Acompanhamento"]];
+const PAISI_META_COLS=[["meta","Meta"],["acao","Ação"],["prof","Profissional"],["resp","Responsável pela ação"],["mens","Mensuração dos resultados"],["reav","Data de reavaliação","date"],["result","Resultado alcançado"]];
+const PAISI_SIT=["Em andamento","Atingida","Parcialmente atingida","Não atingida","Suspensa"];
+const paisiDe=rid=>((xmcfg("pres").paisi||{})[rid])||null;
+(function(){
+  const st=document.createElement("style");
+  st.textContent=`.pz-ov .modal{max-width:1320px}
+  .pz-tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin:8px 0 12px;flex-wrap:wrap}
+  .pz-tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 2px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+  .pz-tabs button.on{border-bottom-color:var(--verde-medio);color:var(--verde-medio);font-weight:600}
+  .pz-tabs sup{background:var(--verde-palido);color:var(--ok-tx);border-radius:10px;padding:0 6px;font-size:11px;margin-left:3px}
+  .pz-tab{display:none}.pz-tab.on{display:block}
+  .pz-trava input:disabled,.pz-trava textarea:disabled{background:#e9e9e6!important;border:1px dashed #b9b9b3!important;color:#555!important;cursor:not-allowed}
+  .pz-tb{width:100%;border-collapse:collapse}.pz-tb th{text-align:left;font-size:12.5px;padding:6px;background:var(--bg,#f6f7f6)}.pz-tb td{padding:4px}.pz-tb input,.pz-tb select{margin:0;min-width:110px}
+  .pz-add{width:100%;border:1.5px dashed var(--line);background:none;border-radius:8px;padding:9px;margin:6px 0 14px;cursor:pointer;font:inherit;color:var(--ink)}
+  .pz-sec{display:flex;align-items:center;gap:10px;margin:16px 0 4px;font-weight:600}.pz-sec:after{content:"";flex:1;border-top:1px solid var(--line)}`;
+  document.head.appendChild(st);
+})();
+function paisiAbrir(rid){
+  const r=resAll().find(x=>x.id===rid);if(!r)return toast("Residente não encontrado.",true);
+  try{audit("visu","PAISI — "+resNome(r))}catch(e){}
+  const ok=podeEd("pres"),dis=ok?"":" disabled",P=paisiDe(rid)||{},rp=r.resp||{},emp=empresa();
+  const perf=(xmcfg("res").perfil||{})[rid]||{},conts=(xmcfg("res").contatos||[]).filter(c=>c.res===rid);
+  const vacs=(xmcfg("pres").vacinas||[]).filter(x=>x.res===rid).sort((a,b)=>(a.data||"").localeCompare(b.data||""));
+  const meds=(r.meds||[]).filter(m=>!m.fim||m.fim>=hojeIso());
+  // sugestões tiradas do que já existe (só entram quando o campo do plano ainda está vazio)
+  const sug={curador:(r.anam||{}).curador||"",vacinacao:vacs.map(v=>[v.vac,v.dose,v.data?brDate(v.data):""].filter(Boolean).join(" — ")).join("\n"),
+    situacao:r.motivoInst||"",risco:[...(r.riscos||[]).map(x=>"Risco de "+x.toLowerCase()),(r.alergias||"").trim()?"Alergia: "+r.alergias.trim():""].filter(Boolean).join("\n"),
+    condFunc:GRAUS[r.grau]||"",remocao:r.hospital?"Hospital de referência: "+r.hospital:"",protecao:[rp.nome?"Responsável presente: "+rp.nome:"",r.relPossui?"Religião / fé":""].filter(Boolean).join("\n")};
+  const val=k=>P[k]!=null&&P[k]!==""?P[k]:(sug[k]||"");
+  const C=(n,h)=>`<div style="grid-column:span ${n}">${h}</div>`;
+  const L=(n,l,v,area)=>C(n,`<label>${l}</label>${area?`<textarea disabled>${esc(v||"")}</textarea>`:`<input value="${esc(v||"")}" disabled>`}`);
+  const T=(n,k,l,x="")=>C(n,`<label>${l}</label><input id="pz_${k}" value="${esc(val(k))}" ${x}${dis}>`);
+  const A=(n,k,l)=>C(n,`<label>${l}</label><textarea id="pz_${k}"${dis}>${esc(val(k))}</textarea>`);
+  const telFam=[rp.tel?(rp.nome||"Responsável")+": "+rp.tel:"",...conts.filter(c=>c.tel).map(c=>c.nome+": "+c.tel)].filter(Boolean).join(" · ");
+  const cargos=typeof cgNomes==="function"?cgNomes():[];
+  // linhas das tabelas (rede de apoio, genograma, metas, acompanhamento)
+  const cel=(c,x)=>{const[k,,t,opts]=c,v=x[k]==null?"":x[k];
+    if(t==="sel")return `<select data-k="${k}"${dis}><option value="">Selecione</option>${(typeof opts==="function"?opts():opts).map(o=>{const[a,b]=Array.isArray(o)?o:[o,o];return `<option value="${esc(a)}" ${String(v)===String(a)?"selected":""}>${esc(b)}</option>`}).join("")}</select>`;
+    return `<input data-k="${k}" value="${esc(v)}" ${t==="date"?'type="date"':""}${dis}>`};
+  const linha=(key,cols,x)=>`<tr data-pr="${key}" data-id="${esc(x.id||"")}">${cols.map(c=>`<td>${cel(c,x)}</td>`).join("")}${ok?`<td><button class="b sec sm" data-pzdel title="Remover linha" type="button">${ic("trash")}</button></td>`:""}</tr>`;
+  const tabela=(key,cols,rows,rot)=>`<div class="wrap"><table class="pz-tb"><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join("")}${ok?"<th></th>":""}</tr></thead><tbody id="pzb_${key}">${rows.map(x=>linha(key,cols,x)).join("")}</tbody></table></div>${rows.length?"":`<div class="sub" id="pzv_${key}" style="text-align:center;padding:8px">Nenhuma linha. Toque em adicionar para incluir.</div>`}${ok?`<button class="pz-add" data-pzadd="${key}" type="button">+ ${rot}</button>`:""}`;
+  const REDE=[["nome","Nome"],["vinc","Vínculo"],["tel","Telefone"],["end","Endereço"]];
+  const GENO=[["nome","Nome"],["vinc","Vínculo / parentesco"],["tipo","Pessoa / serviço","sel",["Pessoa","Serviço"]]];
+  const metaOpts=()=>[...ov.querySelectorAll('tr[data-pr="metasA"],tr[data-pr="metasP"]')].map(tr=>{const id=tr.dataset.id||(tr.dataset.id=uid8());return [id,tr.querySelector('[data-k="meta"]').value.trim()||"(meta sem nome)"]});
+  const ACOMP=[["meta","Meta","sel",()=>[...(P.metasA||[]),...(P.metasP||[])].map(m=>[m.id,m.meta])],["apraz","Aprazamento"],["equipe","Equipe / profissionais envolvidos"],["data","Data","date"],["prof","Nome do profissional / responsável"],["acao","Ação"],["reav","Data da reavaliação","date"],["sit","Situação","sel",PAISI_SIT]];
+  const COLS={rede:REDE,geno:GENO,metasA:PAISI_META_COLS,metasP:PAISI_META_COLS,acomp:ACOMP};
+  // rede de apoio: na primeira vez, já vem com o responsável e os contatos cadastrados
+  const rede0=P.rede||[...(rp.nome?[{nome:rp.nome,vinc:rp.parent||"Responsável legal",tel:rp.tel||"",end:rp.end||""}]:[]),...conts.map(c=>({nome:c.nome,vinc:c.parent||c.papel||"",tel:c.tel||"",end:c.end||""}))];
+  const conta=k=>(P[k]||[]).length;
+  const end=[r.endereco,r.cidade,r.uf].filter(Boolean).join(" - ");
+  const html=`<h3>Plano de Atenção Integral à Saúde do Idoso — PAISI</h3><p class="sub" style="margin:0">${esc(resNome(r))}${P.atualizadoEm?` · atualizado em ${esc(brDate(P.atualizadoEm))}${P.por?" por "+esc(P.por):""}`:" · ainda não preenchido"}${ok?"":" · somente consulta"}</p>
+  <div class="pz-tabs">${PAISI_TABS.map(([k,l],i)=>`<button type="button" data-pztab="${k}" class="${i?"":"on"}">${l}${k==="rede"?`<sup>${conta("rede")+conta("geno")}</sup>`:k==="metas"?`<sup>${conta("metasA")+conta("metasP")}</sup>`:k==="acomp"?`<sup>${conta("acomp")}</sup>`:""}</button>`).join("")}</div>
+  <div class="pz-tab on" data-pzt="dados">
+   <div class="callout" style="margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">Os campos em cinza vêm da ficha cadastral do residente e não precisam ser digitados de novo.</span><button class="b sec sm" id="pzficha" type="button">${ic("clipboard")} Abrir ficha cadastral</button></div>
+   <div class="rf-g pz-trava" style="padding:0">${L(6,"Nome",r.nome)+L(6,"Apelido",r.apelido)+L(3,"Data de nascimento",r.nasc?brDate(r.nasc):"")+L(3,"Estado civil",r.civil)+L(3,"Naturalidade",[r.natCidade,r.natUf].filter(Boolean).join(" - "))+L(3,"Nacionalidade",r.natPais)+
+    L(3,"Telefone do idoso",r.tel)+L(9,"Telefone de familiares",telFam)+L(3,"Grau de dependência",GRAUS[r.grau]||"")+L(9,"Plano de saúde",r.planoSaude)+
+    L(6,"Diagnóstico médico",r.diag,1)+L(6,"Medicações utilizadas",meds.map(m=>[m.nome,m.dose,m.horarios].filter(Boolean).join(" ")).join("\n"),1)}</div>
+   <div class="rf-g" style="padding:0">${C(3,`<label>Idoso interditado *</label><select id="pz_interd"${dis}>${[["","Não"],["1","Sim"]].map(([a,b])=>`<option value="${a}" ${((P.interd!=null?P.interd:(r.anam||{}).curatela)?"1":"")===a?"selected":""}>${b}</option>`).join("")}</select>`)+T(4,"curador","Se interditado — nome do curador")+T(5,"curadorCont","Se interditado — contatos do curador")+
+    C(4,`<label>Cargo emissor</label><select id="pz_cargo"${dis}><option value="">Selecione</option>${[...new Set([...cargos,...(P.cargo?[P.cargo]:[])])].map(c=>`<option ${P.cargo===c?"selected":""}>${esc(c)}</option>`).join("")}</select>`)+
+    A(8,"vacinacao","Vacinação (sugerida das vacinas registradas)")+A(6,"assistFora","Detalhes da assistência de saúde do idoso fora da casa")+A(6,"servicos","Serviços de saúde ofertados")+
+    A(6,"remocao","Serviços de remoção usados em caso de urgência e emergência")+A(6,"regularidade","Regularidade de acompanhamento da equipe")+
+    A(4,"atPrim","Atenção primária")+A(4,"atSec","Atenção secundária")+A(4,"atTer","Atenção terciária")+A(6,"condFunc","Condição funcional atual")+A(6,"irVir","Avaliação do direito de ir e vir")}</div>
+   <div class="pz-sec">Identificação complementar</div>
+   <div class="rf-g pz-trava" style="padding:0">${L(4,"Unidade gestora",emp.fantasia||emp.razao)+C(3,`<label>Prontuário nº</label><input id="pz_pront" value="${esc(P.pront||r.quarto||"")}" placeholder="código do residente"${dis}>`)+L(3,"CNS (Cartão Nacional de Saúde)",perf.cns)+L(2,"Nome social",r.nomeSocial)+
+    L(3,"Escolaridade",r.escolaridade)+L(1,"Idade",String(idadeDe(r.nasc)))+L(3,"Identidade de gênero",r.genero)+L(2,"Cor/raça",r.cor)+L(3,"Endereço",end)}</div>
+  </div>
+  <div class="pz-tab" data-pzt="rede"><div class="rf-g" style="padding:0">${A(12,"situacao","Situação-problema")}</div>
+   <label style="margin-top:10px">Rede de apoio ${P.rede?"":`<span class="sub">(já trouxe o responsável e os contatos cadastrados)</span>`}</label>${tabela("rede",REDE,rede0,"Adicionar pessoa à rede de apoio")}
+   <label>Genograma / ecomapa</label>${tabela("geno",GENO,P.geno||[],"Adicionar pessoa ou serviço")}
+   <div class="rf-g" style="padding:0">${A(12,"genoObs","Observação do genograma / ecomapa")+A(6,"protecao","Fatores de proteção")+A(6,"risco","Fatores de risco")}</div></div>
+  <div class="pz-tab" data-pzt="metas"><label>Metas assistenciais</label>${tabela("metasA",PAISI_META_COLS,P.metasA||[],"Adicionar meta assistencial")}
+   <label>Metas pactuadas com o residente / família / cuidador</label>${tabela("metasP",PAISI_META_COLS,P.metasP||[],"Adicionar meta pactuada")}</div>
+  <div class="pz-tab" data-pzt="acomp"><label>Acompanhamento das metas (assistenciais e pactuadas)</label>${tabela("acomp",ACOMP,P.acomp||[],"Adicionar acompanhamento")}<p class="sub">Cadastre uma meta na aba “Metas” para registrar o acompanhamento.</p></div>
+  <div class="err" id="pzerr"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;position:sticky;bottom:-22px;background:var(--card);padding:10px 0"><button class="b sec" id="pzcx" type="button">${ok?"Cancelar":"Fechar"}</button>${ok?`<button class="b" id="pzsv" type="button">Salvar</button>`:""}</div>`;
+  const ov=document.createElement("div");ov.className="ov pz-ov";ov.innerHTML=`<div class="modal" role="dialog">${html}</div>`;document.body.appendChild(ov);mountSteppers(ov);
+  const g=s=>ov.querySelector(s);
+  g("#pzcx").onclick=()=>ov.remove();
+  g("#pzficha").onclick=()=>{ov.remove();openResidente(rid)};
+  // ao abrir o acompanhamento, a lista de metas acompanha o que foi digitado na aba Metas
+  const atualizaMetas=()=>{const o=metaOpts();ov.querySelectorAll('tr[data-pr="acomp"] [data-k="meta"]').forEach(s=>{const v=s.value;s.innerHTML=`<option value="">Selecione a meta</option>`+o.map(([a,b])=>`<option value="${esc(a)}" ${a===v?"selected":""}>${esc(b)}</option>`).join("")})};
+  ov.querySelectorAll("[data-pztab]").forEach(b=>b.onclick=()=>{ov.querySelectorAll("[data-pztab]").forEach(x=>x.classList.toggle("on",x===b));ov.querySelectorAll("[data-pzt]").forEach(t=>t.classList.toggle("on",t.dataset.pzt===b.dataset.pztab));if(b.dataset.pztab==="acomp")atualizaMetas()});
+  if(!ok)return ov;
+  const ligaDel=()=>ov.querySelectorAll("[data-pzdel]").forEach(b=>b.onclick=()=>b.closest("tr").remove());
+  ov.querySelectorAll("[data-pzadd]").forEach(b=>b.onclick=()=>{const k=b.dataset.pzadd;g("#pzb_"+k).insertAdjacentHTML("beforeend",linha(k,COLS[k],{id:uid8()}));const v=g("#pzv_"+k);if(v)v.remove();if(k==="acomp")atualizaMetas();ligaDel()});
+  ligaDel();
+  g("#pzsv").onclick=()=>{
+    const er=m=>{const e=g("#pzerr");e.textContent=m;e.scrollIntoView({block:"nearest"})};
+    const v=k=>{const e=g("#pz_"+k);return e?e.value.trim():""};
+    const rows=k=>[...ov.querySelectorAll(`tr[data-pr="${k}"]`)].map(tr=>{const o={id:tr.dataset.id||uid8()};tr.querySelectorAll("[data-k]").forEach(i=>o[i.dataset.k]=i.value.trim());return o}).filter(o=>Object.entries(o).some(([a,b])=>a!=="id"&&b));
+    if(v("interd")&&!v("curador"))return er("Idoso interditado: informe o nome do curador.");
+    const datas=[...rows("metasA"),...rows("metasP"),...rows("acomp")].flatMap(x=>[x.reav,x.data]).filter(Boolean);
+    if(datas.some(d=>!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<"1990-01-01"||d>"2100-12-31"))return er("Confira as datas das metas e do acompanhamento (ano inválido).");
+    if(!dadosCarregados())return er("Aguarde o sistema terminar de carregar os dados e tente de novo.");
+    if(!escritaOk("config","x_m_pres"))return er("Seu perfil não permite alterar o prontuário. Nada foi salvo.");
+    const novo={interd:!!v("interd"),curador:v("curador"),curadorCont:v("curadorCont"),cargo:v("cargo"),pront:v("pront"),
+      ...Object.fromEntries(["vacinacao","assistFora","servicos","remocao","regularidade","atPrim","atSec","atTer","condFunc","irVir","situacao","genoObs","protecao","risco"].map(k=>[k,v(k)])),
+      rede:rows("rede"),geno:rows("geno"),metasA:rows("metasA"),metasP:rows("metasP"),acomp:rows("acomp"),atualizadoEm:hojeIso(),por:(typeof f4Quem==="function"&&f4Quem())||""};
+    try{xmsave("pres",{paisi:{...(xmcfg("pres").paisi||{}),[rid]:novo}})}catch(e){console.error(e);return er("Não foi possível salvar: "+e.message)}
+    ov.remove();toast("PAISI salvo.");go(ROUTE,true);
+  };
+  return ov;
+}
+/* ================= BARRA DE ADMINISTRAÇÃO NO TOPO (Departamento Pessoal e Central de Cuidados) =================
+   Barra fixa no topo com o menu de administração (os arquivos ainda se chamam "rodape"): Usuários, Cargos, Escala de Trabalho, Diário de Usuários,
+   Empresa, Certificado Digital e Painel Operacional × RDC 502. Cada item só aparece para quem o perfil permite;
+   o servidor continua conferindo cada leitura e gravação.
+   As páginas do rodapé usam rotas "rod_<item>". Escala e Diário abrem as telas do Departamento Pessoal
+   (na Central, vão para /?ir=<item>). As páginas ficam em 088-zzzz-rodape-2.., 3.. e 4... */
+const ROD={aberto:false};
+const ROD_ITENS=[
+  ["usuarios","Usuários","users",()=>ACC.gestor||!RT.db],
+  ["cargos","Cargos","user",()=>["res","pres","cuid"].some(podeVer)||ACC.gestor],
+  ["escala","Escala de Trabalho","cal",()=>podeVer("turnos")],
+  ["diario","Diário de Usuários","agenda",()=>ACC.gestor||!RT.db],
+  ["empresa","Empresa","home",()=>podeVer("contador")||ACC.gestor||!RT.db],
+  ["certificado","Certificado Digital","shield",()=>podeVer("docs")],
+  ["rdc","Painel Operacional × RDC 502","chart",()=>["res","cuid","turnos"].some(podeVer)]];
+const rodNaCentral=()=>typeof ccRender==="function";
+const rodItem=k=>ROD_ITENS.find(x=>x[0]===k);
+const rodPode=k=>{const i=rodItem(k);return !!(i&&i[3]())};
+/* telas do Departamento Pessoal abertas pelo rodapé */
+const ROD_DP={escala:()=>go("turnos"),diario:()=>{ACS.tab="log";go("acesso")}};
+function rodAbrir(k){
+  ROD.aberto=false;rodDesenha();
+  if(!rodPode(k))return toast("Seu perfil não tem acesso a esta parte.",true);
+  if(ROD_DP[k]){if(rodNaCentral()){location.href="/?ir="+k;return}return ROD_DP[k]()}
+  go("rod_"+k);
+}
+(function(){
+  const st=document.createElement("style");
+  st.textContent=`nav.navx{display:flex;flex-direction:row;gap:2px;align-items:stretch;flex:none;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;min-height:0;scrollbar-width:none}nav.navx::-webkit-scrollbar{display:none}
+  nav.navx>button,nav.navx>span>button{display:flex;flex-direction:row;flex:0 0 auto;width:auto;min-width:0;gap:7px;align-items:center;white-space:nowrap;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;box-shadow:none;padding:11px 12px;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;min-height:0}
+  nav.navx>button:hover,nav.navx>span>button:hover{background:none;color:var(--verde-medio)}
+  nav.navx>button.on,nav.navx>span>button.on{background:none;box-shadow:none;color:var(--verde-medio);border-bottom-color:var(--verde-medio)}
+  .navx .i{width:18px;height:18px;color:var(--verde-medio)}
+  #rodape{position:fixed;left:248px;right:0;top:0;z-index:25;display:none;align-items:center;gap:10px;padding:2px 18px;background:var(--card);border-bottom:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.05);font-size:13px}
+  body.rod-on #rodape{display:flex}body.rod-on main{padding-top:72px}
+  #rodape .grow{flex:1;min-width:0;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#rodape .grow b{color:var(--ink)}
+  #ccadm{display:flex}
+  #rodmenu{position:fixed;z-index:40;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:6px;min-width:270px}
+  #rodmenu button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;color:var(--ink);font:inherit;font-size:14px;padding:10px 12px;border-radius:8px;cursor:pointer;min-height:0}
+  #rodmenu button:hover,#rodmenu button.on{background:var(--verde-palido);color:var(--ok-tx)}#rodmenu .i{width:18px;height:18px;color:var(--verde-medio)}
+  @media(max-width:860px){#rodape{left:0}#rodape .grow{display:none}}
+  @media print{#rodape{display:none!important}}`;
+  document.head.appendChild(st);
+})();
+/* botão "Administração" (abre o menu) no estilo da barra de navegação */
+const rodBotao=()=>{const it=ROD_ITENS.filter(x=>x[3]());return it.length?`<button id="rodbtn" class="${(/^rod_/.test(String(ROUTE))&&!(rodNaCentral()&&ROUTE==="rod_rdc"))||ROD.aberto?"on":""}">${ic("key")}<span>Administração ${ROD.aberto?"▴":"▾"}</span></button>`:""};
+/* no Departamento Pessoal: barra fixa no topo; na Central: o botão entra na barra de navegação dela (#ccadm) */
+function rodDesenha(){
+  let f=$("rodape");const ml=$("rodmenu");if(ml)ml.remove();
+  const ok=estadoAcesso()==="ok"&&!document.body.classList.contains("cc-esc")&&!document.body.classList.contains("gated"),naC=rodNaCentral();
+  document.body.classList.toggle("rod-on",ok&&!naC);
+  if(!f){f=document.createElement("div");f.id="rodape";document.body.appendChild(f)}
+  if(!ok||naC)f.innerHTML="";
+  const alvo=naC?$("ccadm"):f;if(!ok||!alvo)return;
+  const p=perfilAtual(),me=ACC.me||{},atual=String(ROUTE||"").replace(/^rod_/,""),it=ROD_ITENS.filter(x=>x[3]());
+  if(naC)alvo.innerHTML=rodBotao();
+  else{f.innerHTML=`<div class="grow">Casa Hiro · <b></b> · <span></span></div><nav class="navx">${rodBotao()}<button id="rodajuda">${ic("help")}<span>Ajuda</span></button>${window.HOST&&HOST.sair?`<button id="rodsair">${ic("power")}<span>Sair</span></button>`:""}</nav>`;
+    f.querySelector("b").textContent=me.name||"Você";f.querySelector(".grow span").textContent="Departamento Pessoal"+(ACC.gestor?" · Administração":p&&p.nome?" · "+p.nome:"");
+    const aj=$("rodajuda");if(aj)aj.onclick=rodAjuda;const sa=$("rodsair");if(sa)sa.onclick=()=>HOST.sair()}
+  const b=$("rodbtn");if(!b)return;
+  b.onclick=e=>{e.stopPropagation();ROD.aberto=!ROD.aberto;rodDesenha()};
+  if(ROD.aberto&&it.length){
+    const q=b.getBoundingClientRect(),m=document.createElement("div");m.id="rodmenu";
+    m.innerHTML=it.map(([k,l,i])=>`<button data-rod="${k}" class="${atual===k?"on":""}">${ic(i)}<span>${esc(l)}</span></button>`).join("");
+    document.body.appendChild(m);m.style.top=Math.round(q.bottom+6)+"px";m.style.left=Math.round(Math.max(8,Math.min(q.left,window.innerWidth-m.offsetWidth-8)))+"px";
+    m.querySelectorAll("[data-rod]").forEach(x=>x.onclick=()=>rodAbrir(x.dataset.rod));
+  }
+}
+/* Ajuda: abre a ajuda que já existe no sistema (botão "?") */
+function rodAjuda(){const a=$("xqajuda");if(a)a.click();else toast("A ajuda não está disponível nesta tela.",true)}
+document.addEventListener("click",e=>{if(ROD.aberto&&!e.target.closest("#rodmenu,#rodbtn")){ROD.aberto=false;rodDesenha()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&ROD.aberto){ROD.aberto=false;rodDesenha()}});
+window.addEventListener("resize",()=>{if(ROD.aberto){ROD.aberto=false;rodDesenha()}});
+/* gravar: a tela segue a mesma regra do servidor para os documentos config/x_m_<tela>. Sem isto, nas páginas
+   do menu de administração (rotas rod_) e na Central a tela conferia a "tela aberta" e barrava o que o servidor permite. */
+const ESC_RES=["res","pres","cuid","admres"],ESC_XM={ponto:["ponto"],turnos:["turnos","ponto"],pres:ESC_RES,res:ESC_RES,cuid:ESC_RES,estoque:["estoque","nf","res","fin2"],nf:["nf","fin"],contab:["contab","fin"],contador:["contador","gp"]};
+const _escRod=escritaOk;
+escritaOk=function(col,id){
+  const ok=_escRod(col,id);if(ok||!RT.db||estadoAcesso()!=="ok")return ok;
+  const m=col==="config"&&/^x_m_([a-z0-9]+)$/.exec(id||"");if(!m||m[1]==="home")return ok;
+  if(m[1]==="acesso")return !!ACC.gestor;
+  return (ESC_XM[m[1]]||(MODS.includes(m[1])?[m[1]]:[])).some(podeEd);
+};
+/* página do rodapé: cabeçalho, conteúdo e eventos (a Central chama o mesmo) */
+const ROD_PG={};
+function rodPagina(r){
+  const k=r.replace(/^rod_/,""),it=rodItem(k),P=ROD_PG[k];
+  if(!it||!P)return `<div class="card"><div class="empty">Página não encontrada.</div></div>`;
+  if(!it[3]())return `<div class="card"><div class="empty">Seu perfil não tem acesso a esta parte.</div></div>`;
+  try{return banner("",esc(it[1]),P.sub||"",it[2])+P.html()}catch(e){console.error(e);return `<div class="card"><div class="empty">Erro ao montar esta página: ${esc(e.message)}</div></div>`}
+}
+function rodBind(r){const k=r.replace(/^rod_/,""),P=ROD_PG[k];if(P&&rodPode(k))try{P.bind&&P.bind()}catch(e){console.error(e)}}
+/* ?ir=escala|diario vindo da Central: entra no Departamento Pessoal já na tela pedida */
+const ROD_IR=(()=>{try{const v=new URLSearchParams(location.search).get("ir");return ROD_DP[v]?v:""}catch(e){return""}})();
+let _rodIrFeito=false;
+const _goRod=go;
+go=function(r,keep){
+  const liberado=estadoAcesso()==="ok"&&!(typeof xoFora==="function"&&xoFora());
+  if(liberado&&ROD_IR&&!_rodIrFeito&&!rodNaCentral()){_rodIrFeito=true;try{history.replaceState(null,"","/")}catch(e){}areaSet("dp");if(rodPode(ROD_IR)){ROD_DP[ROD_IR]();return}}
+  if(liberado&&/^rod_/.test(r)&&!rodNaCentral()&&areaAtual()){
+    document.body.classList.remove("cc-esc","gated");ROUTE=r;
+    $("nav").querySelectorAll("button").forEach(b=>b.classList.remove("on"));
+    $("view").innerHTML=rodPagina(r);rodBind(r);rodDesenha();
+    if(!keep)window.scrollTo(0,0);return;
+  }
+  const out=_goRod.apply(this,arguments);rodDesenha();return out;
+};
+/* ---------- Rodapé › Usuários: contas de login, quem acessa a Central de Cuidados e o cadastro ----------
+   Só a administração (o servidor recusa /api/users para os demais).
+   Conta (nome, login, senha, administrador) vai para /api/users; perfil e permissões extras em acessos/<conta>;
+   CPF, nascimento, telefone, cargo e conselho ficam na ficha do integrante ligada à conta (config/x_m_acesso → vinculos). */
+const RU={us:null,erro:"",q:"",cargo:"",todos:null,carregando:false};
+const RU_CONS=["","COREN","CRM","CRF","CREFITO","CRN","CRP","CRESS","CRFa","COFFITO","Outro"];
+const RU_UFS=["","AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+const ruVinc=()=>(typeof xoC==="function"&&xoC().vinculos)||{};
+const ruInteg=u=>{const ig=ruVinc()[u.id];return ig&&S.integrantes[ig]?S.integrantes[ig]:null};
+const ruPerfil=u=>{const a=S.acessos[u.id];return a&&a.ativo!==false?perfis()[a.perfil]||null:null};
+const ruCentral=u=>!!u.admin||(()=>{const p=ruPerfil(u);return !!p&&["res","pres","cuid"].some(m=>(+(p.mods||{})[m]||0)>=1)})();
+/* extras da própria conta (cada pessoa lê o próprio registro de acesso) */
+const ruExtras=uid=>{const a=S.acessos[uid||ACC.uid]||{};return{verEvo:(a.extras||{}).verEvo!==false,exigeSv:!!(a.extras||{}).exigeSv}};
+async function ruCarrega(){
+  if(RU.carregando||!window.HOST)return;RU.carregando=true;
+  try{RU.us=(await HOST.api("/api/users")).users||[];RU.erro=""}catch(e){RU.erro=e.message||"Não foi possível carregar as contas.";console.error(e)}
+  RU.carregando=false;if(ROUTE==="rod_usuarios")go(ROUTE,true);
+}
+const ruCargos=()=>{const s=new Set(cgNomes());integList().forEach(i=>{if(i.cargo)s.add(i.cargo)});return[...s].sort((a,b)=>a.localeCompare(b,"pt"))};
+ROD_PG.usuarios={
+  sub:"Contas de login da equipe. Na Central de Cuidados aparecem só as pessoas que têm acesso a ela.",
+  html(){
+    if(!window.HOST)return `<div class="card"><div class="empty">O cadastro de contas existe só na versão hospedada (Hostinger).</div></div>`;
+    if(RU.todos===null)RU.todos=!rodNaCentral();
+    if(!RU.us){ruCarrega();return `<div class="card"><div class="empty">${RU.erro?esc(RU.erro):"Carregando as contas…"}</div></div>`}
+    const q=estNorm(RU.q),L=RU.us.filter(u=>(RU.todos||ruCentral(u))&&(!q||estNorm(u.name+" "+u.username).includes(q))&&(!RU.cargo||estNorm((ruInteg(u)||{}).cargo||"")===estNorm(RU.cargo))).sort((a,b)=>a.name.localeCompare(b.name,"pt"));
+    const lin=u=>{const ig=ruInteg(u),p=ruPerfil(u);return `<div class="doc" ${u.active?"":'style="opacity:.6"'}><div class="cc-foto">${esc((u.name||"?").slice(0,1).toUpperCase())}</div>
+      <div class="grow" style="margin-left:10px"><div class="nm"><a href="#" data-rue="${esc(u.id)}">${esc(u.name)}</a> ${u.active?"":'<span class="chip">suspenso</span>'}</div>
+      <div class="sub"><b>Login:</b> ${esc(u.username)} · <b>Administrador:</b> ${u.admin?"sim":"não"} · <b>Cargo:</b> ${esc((ig&&ig.cargo)||"—")} · <b>Perfil:</b> ${esc(u.admin?"Administração":p?p.nome:"sem perfil")}${u.last_login?" · último acesso "+esc(new Date(u.last_login).toLocaleString("pt-BR")):" · nunca entrou"}</div></div>
+      <button class="b sec sm" data-rue="${esc(u.id)}">${ic("edit")} Editar</button></div>`};
+    return `<div class="card"><div class="row" style="align-items:flex-end">
+      <div style="flex:2;min-width:180px"><label>Filtrar usuários</label><input id="ruq" placeholder="Nome ou login" value="${esc(RU.q)}"></div>
+      <div><label>Cargo</label><select id="rucargo"><option value="">Todos os cargos</option>${ruCargos().map(c=>`<option ${c===RU.cargo?"selected":""}>${esc(c)}</option>`).join("")}</select></div>
+      <div><label>Mostrar</label><select id="rutodos"><option value="0" ${RU.todos?"":"selected"}>Quem acessa a Central de Cuidados</option><option value="1" ${RU.todos?"selected":""}>Todas as contas</option></select></div>
+      <button class="b" id="runovo" style="flex:none">${ic("plus")} Cadastro de Usuário</button></div></div>
+     <div class="card">${L.length?L.map(lin).join(""):`<div class="empty">Nenhuma conta com esse filtro.</div>`}</div>`;
+  },
+  bind(){
+    const q=$("ruq");if(q)q.onchange=()=>{RU.q=q.value;go(ROUTE,true)};
+    const c=$("rucargo");if(c)c.onchange=()=>{RU.cargo=c.value;go(ROUTE,true)};
+    const t=$("rutodos");if(t)t.onchange=()=>{RU.todos=t.value==="1";go(ROUTE,true)};
+    const n=$("runovo");if(n)n.onclick=()=>ruForm(null);
+    document.querySelectorAll("[data-rue]").forEach(b=>b.onclick=e=>{e.preventDefault();ruForm((RU.us||[]).find(u=>u.id===b.dataset.rue))});
+  }
+};
+function ruForm(u){
+  const novo=!u,ig=u?ruInteg(u):null,a=u?S.acessos[u.id]||{}:{},ex=u?ruExtras(u.id):{verEvo:true,exigeSv:false};
+  const ligados=new Set(Object.entries(ruVinc()).filter(([uid])=>!u||uid!==u.id).map(([,i])=>i));
+  const igs=integList().filter(i=>(i.situacao||"Ativo")!=="Desligado"&&!ligados.has(i.id)).sort((x,y)=>nomeInteg(x).localeCompare(nomeInteg(y),"pt"));
+  const v=k=>esc((ig&&ig[k])||""),opt=(l,s)=>l.map(x=>`<option value="${esc(x)}" ${x===s?"selected":""}>${esc(x||"—")}</option>`).join("");
+  const cargos=ruCargos();if(ig&&ig.cargo&&!cargos.includes(ig.cargo))cargos.push(ig.cargo);
+  const ov=openModal(`<h3>${novo?"Novo usuário":"Editar usuário"}</h3>
+   <h4 style="margin:6px 0 2px">Conta de login</h4>
+   <div class="row"><div><label>Nome *</label><input id="run" maxlength="120" value="${esc(u?u.name:"")}"></div><div><label>Login *</label><input id="rul" maxlength="40" autocapitalize="none" placeholder="ex.: maria.souza" value="${esc(u?u.username:"")}" ${novo?"":"disabled"}></div></div>
+   <div class="row"><div><label>${novo?"Senha provisória * (mínimo 8)":"Nova senha (deixe em branco para manter)"}</label><input id="rus" type="password" autocomplete="new-password"><label style="display:flex;gap:6px;align-items:center;font-weight:400;margin-top:4px"><input type="checkbox" id="rusv"> Mostrar senha</label></div>
+    <div><label>Perfil de acesso</label><select id="rup">${perfOpts(a.perfil||(novo?"cuidador":"leitura"))}</select></div></div>
+   <label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="rua" ${u&&u.admin?"checked":""}> Administrador (vê tudo e gerencia contas)</label>
+   ${u?`<label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="ruat" ${u.active?"checked":""}> Conta ativa (desmarque para suspender)</label>`:""}
+   <h4 style="margin:14px 0 2px">Ficha do integrante</h4>
+   <div class="sub">Os dados abaixo ficam na ficha do integrante (a mesma do Departamento Pessoal).</div>
+   <label>Integrante</label><select id="rui"><option value="">Criar ficha nova</option>${igs.map(i=>`<option value="${esc(i.id)}" ${ig&&ig.id===i.id?"selected":""}>${esc(nomeInteg(i))}${i.cargo?" — "+esc(i.cargo):""}</option>`).join("")}</select>
+   <div class="row"><div><label>Cargo principal *</label><select id="ruc"><option value=""></option>${opt(cargos,ig&&ig.cargo)}</select></div><div><label>Nome na etiqueta</label><input id="ruet" maxlength="40" value="${v("etiqueta")}"></div></div>
+   <div class="row"><div><label>CPF</label><input id="rucpf" maxlength="14" placeholder="000.000.000-00" value="${v("cpf")}"><label style="display:flex;gap:6px;align-items:center;font-weight:400;margin-top:4px"><input type="checkbox" id="ruest" ${ig&&ig.estrangeiro?"checked":""}> Estrangeiro (sem CPF)</label></div>
+    <div><label>Nascimento</label><input id="runa" type="date" value="${v("nascimento")}"></div></div>
+   <div class="row"><div><label>Conselho</label><select id="rucs">${opt(RU_CONS,ig&&ig.conselho)}</select></div><div><label>Número</label><input id="rucn" maxlength="20" value="${v("conselhoNum")}"></div><div><label>UF</label><select id="rucu">${opt(RU_UFS,ig&&ig.conselhoUf)}</select></div></div>
+   <div class="row"><div><label>Especialidade</label><input id="rusp" maxlength="80" value="${v("especialidade")}"></div><div><label>Telefone</label><input id="rutel" maxlength="20" value="${v("telefone")}"></div></div>
+   <h4 style="margin:14px 0 2px">Preferências da Central de Cuidados</h4><div class="sub">Valem só nas telas da Central e não restringem o acesso: quem tem o Prontuário no perfil continua vendo tudo lá.</div>
+   <label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="rxe" ${ex.verEvo?"checked":""}> Visualiza evoluções de outros usuários na Central de Cuidados</label>
+   <label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="rxs" ${ex.exigeSv?"checked":""}> Exige preenchimento dos sinais vitais (antes da evolução do dia)</label>
+   <div class="err" id="ruerr"></div>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="b sec" id="rucx">Cancelar</button><button class="b" id="ruok">Salvar</button></div>`);
+  const g=s=>ov.querySelector(s),err=t=>{g("#ruerr").textContent=t};
+  g("#rucx").onclick=()=>ov.remove();
+  g("#rusv").onchange=()=>{g("#rus").type=g("#rusv").checked?"text":"password"};
+  g("#rui").onchange=()=>{const i=S.integrantes[g("#rui").value]||{};
+    // troca de ficha: todos os campos passam a ser os da ficha escolhida (nada da ficha anterior fica no formulário)
+    if(i.cargo){const s=g("#ruc");if(![...s.options].some(o=>o.value===i.cargo))s.insertAdjacentHTML("beforeend",`<option value="${esc(i.cargo)}">${esc(i.cargo)}</option>`)}g("#ruc").value=i.cargo||"";
+    [["#ruet","etiqueta"],["#rucpf","cpf"],["#runa","nascimento"],["#rucn","conselhoNum"],["#rusp","especialidade"],["#rutel","telefone"],["#rucs","conselho"],["#rucu","conselhoUf"]].forEach(([s,k])=>{g(s).value=i[k]||""});
+    g("#ruest").checked=!!i.estrangeiro};
+  g("#ruok").onclick=async()=>{
+    const nome=g("#run").value.trim(),login=g("#rul").value.trim().toLowerCase(),senha=g("#rus").value,adm=g("#rua").checked,cargo=g("#ruc").value,est=g("#ruest").checked,cpf=g("#rucpf").value.trim();
+    if(!nome)return err("Informe o nome.");if(novo&&!login)return err("Informe o login.");if(novo&&!senha)return err("Informe a senha provisória.");if(!cargo)return err("Escolha o cargo principal.");
+    if(cpf&&!est&&cpf.replace(/\D/g,"").length!==11)return err("CPF incompleto: são 11 números.");
+    const bt=g("#ruok");bt.disabled=true;
+    let conta;
+    try{
+      if(novo)conta=(await HOST.api("/api/users",{method:"POST",json:{name:nome,username:login,password:senha,admin:adm}})).user;
+      else{const c={};if(nome!==u.name)c.name=nome;if(senha)c.password=senha;if(adm!==!!u.admin)c.admin=adm;const at=g("#ruat");if(at&&at.checked!==!!u.active)c.active=at.checked;
+        conta=Object.keys(c).length?(await HOST.api("/api/users/"+u.id,{method:"PATCH",json:c})).user:u}
+    }catch(e){bt.disabled=false;return err(e.message||"Não foi possível salvar a conta.")}
+    try{
+      put("acessos",conta.id,{...strip(S.acessos[conta.id]||{}),perfil:g("#rup").value,ativo:S.acessos[conta.id]?S.acessos[conta.id].ativo!==false:true,obs:nome,extras:{verEvo:g("#rxe").checked,exigeSv:g("#rxs").checked},...(novo?{por:ACC.uid,em:new Date().toISOString()}:{})});
+      let igId=g("#rui").value;const antes=igId?S.integrantes[igId]:null;
+      const ficha={cargo,etiqueta:g("#ruet").value.trim(),estrangeiro:est,cpf:est?"":cpf,nascimento:g("#runa").value,conselho:g("#rucs").value,conselhoNum:g("#rucn").value.trim(),conselhoUf:g("#rucu").value,especialidade:g("#rusp").value.trim(),telefone:g("#rutel").value.trim()};
+      if(antes)put("integrantes",igId,{...strip(antes),...ficha});
+      else{igId=uid8();put("integrantes",igId,{nome:nome.split(/\s+/)[0],nomeCompleto:nome,depto:/cuidador/i.test(cargo)?"Cuidadores(a)":/enferm/i.test(cargo)?"Enfermagem":"Outro",turno:"",dias:[0,1,2,3,4],situacao:"Ativo",...ficha})}
+      xmsave("acesso",{vinculos:{...ruVinc(),[conta.id]:igId}});
+      audit("perm",(novo?"criou a conta ":"alterou a conta ")+conta.username);
+    }catch(e){console.error(e);toast("A conta foi salva, mas a ficha ou o perfil não: "+(e.message||e),true)}
+    ov.remove();toast(novo?"Usuário criado. Passe o login e a senha provisória à pessoa.":"Usuário atualizado.");
+    RU.us=null;go(ROUTE,true);
+  };
+}
+/* ---------- Rodapé › Cargos da Central de Cuidados (config/x_m_cuid → cargos) ----------
+   Nome, sigla do conselho, descrição e responsável técnico. As permissões por cargo ficam para a próxima etapa;
+   hoje quem define o que cada pessoa vê é o perfil de acesso (Usuários). O cargo do integrante (ficha do DP)
+   usa estes nomes. */
+const CG_PADRAO=[["Administrador","","Administrador padrão"],["Cuidador","","Cuidador padrão"],["Técnico de enfermagem","COREN",""],["Enfermeiro","COREN",""],["Médico","CRM",""],["Fisioterapeuta","CREFITO",""],["Nutricionista","CRN",""],["Psicólogo","CRP",""],["Assistente Social","CRESS","Assistente Social padrão"],["Arteterapeuta","",""]];
+const cgLista=()=>(xmcfg("cuid").cargos||[]);
+const cgNomes=()=>cgLista().map(c=>c.nome).filter(Boolean);
+const cgUso=n=>integList().filter(i=>(i.situacao||"Ativo")!=="Desligado"&&estNorm(i.cargo)===estNorm(n)).length;
+const cgReg=xmRegistro({mod:"cuid",key:"cargos",titulo:"Cargos da equipe",sub:"Os cargos usados na ficha dos integrantes e no cadastro de usuários. As permissões por cargo virão numa próxima etapa; hoje o que cada pessoa vê é definido pelo perfil de acesso, em Usuários.",novo:"Cadastro de cargos",
+  campos:[{k:"nome",l:"Nome do cargo *",ph:"Cuidador, enfermeiro, financeiro…"},{k:"sigla",l:"Sigla do conselho",list:RU_CONS.filter(Boolean),ph:"COREN, CRM…"},{k:"medico",l:"Médico",t:"check"},
+    {k:"rt",l:"Responsável técnico",t:"select",opts:()=>[["","—"],...integList().filter(i=>(i.situacao||"Ativo")!=="Desligado").map(i=>[i.id,nomeInteg(i)])]},{k:"desc",l:"Descrição do cargo",t:"textarea",ph:"Breve atribuição do cargo"}],
+  ok:(v,x)=>{const n=(v.nome||"").trim();if(!n)return"Informe o nome do cargo.";if(cgLista().some(c=>c.id!==x.id&&estNorm(c.nome)===estNorm(n)))return"Já existe um cargo com esse nome.";v.nome=n;return null},
+  cols:[[x=>`<b>${f6Esc(x.nome)}</b>${x.desc?`<div class="sub">${f6Esc(x.desc)}</div>`:""}`,"Cargo"],[x=>f6Esc(x.sigla||"—"),"Sigla"],[x=>x.rt&&S.integrantes[x.rt]?f6Esc(nomeInteg(S.integrantes[x.rt])):"—","Responsável técnico"],[x=>cgUso(x.nome),"Integrantes","n"]]});
+ROD_PG.cargos={
+  sub:"Cargos da equipe da Central de Cuidados.",
+  html(){
+    const ed=podeEd("cuid"),tem=new Set(cgNomes().map(estNorm));
+    const soltos=[...new Set(integList().filter(i=>(i.situacao||"Ativo")!=="Desligado"&&i.cargo&&!tem.has(estNorm(i.cargo))).map(i=>i.cargo))].sort((a,b)=>a.localeCompare(b,"pt"));
+    return (ed&&!cgLista().length?`<div class="callout" style="margin-bottom:12px">Nenhum cargo cadastrado ainda. <button class="b sm" id="cgpadrao">Criar os cargos padrão</button> <span class="sub">(${CG_PADRAO.map(c=>esc(c[0])).join(", ")})</span></div>`:"")
+     +(soltos.length?`<div class="callout sand" style="margin-bottom:12px">Cargos que aparecem na ficha dos integrantes e ainda não estão nesta lista: <b>${soltos.map(esc).join(", ")}</b>. ${ed?`<button class="b sm" id="cgsoltos">Cadastrar todos</button>`:""}</div>`:"")
+     +cgReg();
+  },
+  bind(){
+    xmRegBind();
+    const novos=l=>{const L=cgLista(),em=hojeIso(),por=ccQuemRod();xmsave("cuid",{cargos:[...L,...l.map(([nome,sigla,desc])=>({id:uid8(),nome,sigla,desc,medico:nome==="Médico",rt:"",em,por}))]});toast(l.length+" cargo(s) cadastrado(s).");go(ROUTE,true)};
+    const p=$("cgpadrao");if(p)p.onclick=()=>novos(CG_PADRAO);
+    const s=$("cgsoltos");if(s)s.onclick=()=>{const tem=new Set(cgNomes().map(estNorm));novos([...new Set(integList().filter(i=>(i.situacao||"Ativo")!=="Desligado"&&i.cargo&&!tem.has(estNorm(i.cargo))).map(i=>i.cargo))].map(n=>[n,"",""]))};
+  }
+};
+const ccQuemRod=()=>(typeof f4Quem==="function"&&f4Quem())||"";
+/* ---------- Rodapé › Empresa (config/geral → empresa), Certificado Digital (config/x_m_docs → certdig)
+   e Painel Operacional × RDC 502 (cuidadores escalados por turno × o que a RDC 502/2021 exige) ---------- */
+const EMP_CAMPOS=[["razao","Razão social *",2],["fantasia","Nome fantasia *",2],["cnpj","CNPJ *",1],["cnes","CNES",1],["tipoEst","Tipo de estabelecimento de saúde",2],
+  ["cep","CEP",1],["logradouro","Endereço *",2],["numero","Nº *",1],["bairro","Bairro *",1],["cidade","Cidade *",1],["uf","UF *",1],
+  ["email","E-mail",2],["telefone","Telefone 1 *",1],["telefone2","Telefone 2",1],["site","Site",2]];
+const empEndereco=e=>[[e.logradouro,e.numero].filter(Boolean).join(", "),e.bairro,[e.cidade,e.uf].filter(Boolean).join(" - ")].filter(Boolean).join(" - ");
+ROD_PG.empresa={
+  sub:"Dados da Casa Hiro que saem nos relatórios, contratos, recibos e PDFs.",
+  html(){
+    const e=empresa(),ed=escritaOk("config","geral");
+    const campo=([k,l])=>`<div><label>${l}</label><input data-emp="${k}" value="${esc(e[k]||"")}" ${ed?"":"disabled"}></div>`;
+    return `<div class="card"><h2>Dados</h2><div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+      <div style="flex:none;text-align:center"><img src="/logo.png" alt="Logo" style="width:120px;border:1px dashed var(--line);border-radius:10px;padding:8px"><div class="sub" style="max-width:140px">Logo usado no sistema e nos PDFs.</div></div>
+      <div style="flex:1;min-width:260px"><div class="grid g2">${EMP_CAMPOS.slice(0,5).map(campo).join("")}</div></div></div>
+      <div class="grid g3" style="margin-top:10px">${EMP_CAMPOS.slice(5).map(campo).join("")}</div>
+      <h4 style="margin:16px 0 4px">Controle de atraso de medicamentos</h4>
+      <div class="row"><div style="max-width:260px"><label>Dose fica atrasada depois de (minutos)</label><input data-emp="tolAtraso" type="number" min="0" max="240" value="${esc(String(e.tolAtraso??30))}" ${ed?"":"disabled"}></div></div>
+      <p class="sub">Vale para os avisos de dose atrasada na Central de Cuidados.</p>
+      ${ed?`<div class="row" style="margin-top:12px"><button class="b" id="empsave" style="flex:none">Salvar</button></div>`:`<p class="sub">Seu perfil só consulta estes dados.</p>`}</div>`;
+  },
+  bind(){
+    const b=$("empsave");if(!b)return;
+    b.onclick=()=>{
+      const emp={};document.querySelectorAll("[data-emp]").forEach(el=>emp[el.dataset.emp]=el.value.trim());
+      const falta=EMP_CAMPOS.filter(([k,l])=>/\*$/.test(l)&&!emp[k]).map(([,l])=>l.replace(" *",""));
+      if(falta.length)return toast("Preencha: "+falta.join(", ")+".",true);
+      if(emp.cnpj.replace(/\D/g,"").length!==14)return toast("CNPJ incompleto: são 14 números.",true);
+      const t=+emp.tolAtraso;if(!(t>=0&&t<=240))return toast("Atraso de medicamentos: use de 0 a 240 minutos.",true);emp.tolAtraso=t;
+      emp.endereco=empEndereco(emp);
+      saveCfg({empresa:{...strip(cfgG().empresa||{}),...emp}});toast("Dados da empresa salvos.");go(ROUTE,true);
+    };
+  }
+};
+/* ---------- certificado digital: só o controle; o arquivo e a senha não ficam no sistema ---------- */
+const certReg=xmRegistro({mod:"docs",key:"certdig",titulo:"Certificados digitais",sub:"Controle de validade. Por segurança, o arquivo do certificado e a senha NÃO ficam no sistema: guarde-os com quem cuida (contador ou direção).",novo:"Cadastrar certificado",
+  campos:[{k:"titular",l:"Titular (razão social ou nome) *",d:()=>empresa().razao},{k:"doc",l:"CNPJ do titular",d:()=>empresa().cnpj},{k:"tipo",l:"Tipo",t:"select",opts:["A1 (arquivo, validade de 1 ano)","A3 (cartão ou token, até 3 anos)","Em nuvem"]},
+    {k:"usos",l:"Usado para",list:["NF-e / NFS-e","eSocial","Receita Federal (e-CAC)","Conectividade Social / FGTS","Prefeitura","Assinatura de documentos"],ph:"NF-e, eSocial…"},{k:"ac",l:"Certificadora",ph:"Ex.: Serasa, Certisign, Valid"},
+    {k:"guarda",l:"Quem guarda / onde fica",ph:"Ex.: contador, cofre da direção"},{k:"emissao",l:"Emissão",t:"date"},{k:"validade",l:"Validade *",t:"date"},{k:"obs",l:"Observações",t:"textarea"}],
+  ok:v=>!String(v.titular||"").trim()?"Informe o titular.":!v.validade?"Informe a validade.":null,
+  cols:[[x=>`<b>${f6Esc(x.titular)}</b>${x.doc?`<div class="sub">${f6Esc(x.doc)}</div>`:""}`,"Titular"],[x=>f6Esc(x.tipo||""),"Tipo"],[x=>f6Esc(x.usos||""),"Usado para"],[x=>f6Esc(x.guarda||""),"Quem guarda"],[x=>xmVenc(x.validade,30),"Validade"]]});
+ROD_PG.certificado={sub:"Certificados digitais da Casa Hiro e quando vencem.",html:()=>certReg(),bind:()=>xmRegBind()};
+xmUrg(()=>podeVer("docs")?(xmcfg("docs").certdig||[]).filter(c=>c.validade&&xmDias(c.validade)<=30).map(c=>({nivel:xmDias(c.validade)<0?3:2,tipo:"Certificado digital",titulo:`Certificado ${xmDias(c.validade)<0?"vencido":"vence em "+xmDias(c.validade)+" dia(s)"}: ${c.titular}`,detalhe:c.usos||"",quando:c.validade,rota:"docs"})):[]);
+/* ---------- Painel Operacional × RDC 502/2021 ---------- */
+const RDC={d:hojeIso()};
+function rdcEscalados(d,shifts){
+  const cfg=escCfg();let re;try{re=new RegExp(cfg.cargoCuid||"cuidador","i")}catch(e){re=/cuidador/i}
+  const out={dia:[],noite:[]};
+  integList().filter(i=>!semPonto(i)&&i.turno&&(i.situacao||"Ativo")!=="Desligado"&&re.test(cargoDe(i))).forEach(p=>{
+    const e=escalaDia(p,d);if(!(e.on&&e.turno&&shifts.get(e.turno)))return;
+    const per=expectedPeriods(d,shifts.get(e.turno)),h0=per[0][0].getHours();(h0>=5&&h0<17?out.dia:out.noite).push(nomeInteg(p));
+  });
+  return out;
+}
+ROD_PG.rdc={
+  sub:"Cuidadores escalados em cada turno comparados ao mínimo da RDC 502/2021 (Anvisa) para o grau de dependência dos residentes.",
+  html(){
+    const ex=rdcExigido();let shifts;
+    try{shifts=buildShifts()}catch(e){return `<div class="card"><div class="empty">Há turno com horário inválido na escala: ${esc(e.message)}</div></div>`}
+    const st=(n,m)=>m===0?`<span class="cc-chip">sem exigência</span>`:n>=m?`<span class="cc-chip">ok</span>`:`<span class="cc-chip al">faltam ${m-n}</span>`;
+    const E=rdcEscalados(RDC.d,shifts),dias=Array.from({length:7},(_,i)=>addDaysIso(RDC.d,i));
+    return `<div class="card"><div class="row" style="align-items:flex-end"><div style="flex:none"><label>Dia</label><div style="display:flex;gap:6px"><button class="b sec sm" data-rdcd="-1">‹</button><input type="date" id="rdcdata" value="${RDC.d}" style="width:150px"><button class="b sec sm" data-rdcd="1">›</button><button class="b sec sm" data-rdcd="0">Hoje</button></div></div></div>
+      <div class="stats" style="margin-top:12px"><div class="stat"><b>${ex.total}</b><span>residentes ativos</span></div><div class="stat"><b>${ex.n1} · ${ex.n2} · ${ex.n3}</b><span>Grau I · II · III</span></div>
+       <div class="stat ${E.dia.length<ex.dia?"warn":""}"><b>${E.dia.length} / ${ex.dia}</b><span>cuidadores de dia (escalados / mínimo)</span></div>
+       <div class="stat ${E.noite.length<ex.noite?"warn":""}"><b>${E.noite.length} / ${ex.noite}</b><span>cuidadores à noite (escalados / mínimo)</span></div></div>
+      <div class="grid g2" style="margin-top:10px"><div><h4 style="margin:6px 0">Dia ${st(E.dia.length,ex.dia)}</h4><div class="sub">${E.dia.length?E.dia.map(esc).join(", "):"Ninguém escalado."}</div></div>
+       <div><h4 style="margin:6px 0">Noite ${st(E.noite.length,ex.noite)}</h4><div class="sub">${E.noite.length?E.noite.map(esc).join(", "):"Ninguém escalado."}</div></div></div></div>
+     <div class="card"><h2>Próximos 7 dias</h2><div class="wrap"><table><thead><tr><th>Dia</th><th>Dia (escalados / mínimo)</th><th>Noite (escalados / mínimo)</th></tr></thead><tbody>
+      ${dias.map(d=>{const x=rdcEscalados(d,shifts);return `<tr><td>${esc(brDate(d))}</td><td>${x.dia.length} / ${ex.dia} ${st(x.dia.length,ex.dia)}</td><td>${x.noite.length} / ${ex.noite} ${st(x.noite.length,ex.noite)}</td></tr>`}).join("")}</tbody></table></div>
+      <p class="sub" style="margin-top:8px">Regra da RDC 502/2021: grau I, 1 cuidador para cada 20 residentes (8 horas por dia); grau II, 1 para cada 10 por turno; grau III, 1 para cada 6 por turno. Fração conta como um. Conta como cuidador quem tem no cargo “${esc(escCfg().cargoCuid||"cuidador")}” (ajuste em Escalas e turnos). Turno que começa entre 5h e 17h conta como dia.</p></div>`;
+  },
+  bind(){
+    document.querySelectorAll("[data-rdcd]").forEach(b=>b.onclick=()=>{const n=+b.dataset.rdcd;RDC.d=n===0?hojeIso():addDaysIso(RDC.d,n);go(ROUTE,true)});
+    const d=$("rdcdata");if(d)d.onchange=()=>{if(d.value){RDC.d=d.value;go(ROUTE,true)}};
+  }
+};
+/* ---------- Painel Operacional × RDC 502 (completo): execução do dia + conformidade documental ----------
+   Tudo calculado com os registros que a equipe já faz no sistema: doses (medreg), sinais vitais e rotina
+   (x_m_pres), evoluções (evo_AAAA), vacinas, receitas, PAISI, cadastro dos residentes, contratos,
+   ocorrências do mês e a escala (equipe mínima, que era a página anterior e continua aqui dentro). */
+const RDCP={tab:"op",ym:hojeIso().slice(0,7),per:12,evo:"grau"};
+const RDCP_TABS=[["op","Visão operacional","heart"],["doc","Conformidade documental RDC 502","shield"],["perfil","Perfil dos residentes","users"],["adm","Admissões e saídas","merge"]];
+const _rdcEquipe={html:ROD_PG.rdc.html,bind:ROD_PG.rdc.bind};
+(function(){
+  const st=document.createElement("style");
+  st.textContent=`.rp-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+  .rp-k{display:flex;gap:12px;align-items:center}.rp-k .i{width:40px;height:40px;padding:9px;border:1px solid var(--line);border-radius:10px;color:var(--verde-medio);flex:none}
+  .rp-k b{font-size:24px;display:block;line-height:1.1}.rp-k span{font-size:12px;color:var(--mute);text-transform:uppercase}
+  .rp-ad{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .rp-a{border:1px solid var(--line);border-top:3px solid var(--c,#999);border-radius:10px;padding:10px 12px}.rp-a h5{margin:0 0 4px;font-size:12.5px;text-transform:uppercase;color:var(--mute)}
+  .rp-a b{font-size:22px;color:var(--c)}.rp-a div{font-size:12.5px}.rp-a i{font-size:12px;color:var(--mute)}
+  .rp-bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin:6px 0}.rp-bar>span{display:block;height:100%;background:var(--c,#2e7d32)}
+  .rp-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}.rp-tabs button{border:1px solid var(--line);background:var(--card);border-radius:10px 10px 0 0;padding:10px 14px;font:inherit;cursor:pointer;color:var(--ink);display:flex;gap:8px;align-items:center}
+  .rp-tabs button.on{border-bottom:3px solid var(--verde-medio);color:var(--verde-medio);font-weight:600}.rp-tabs .i{width:16px;height:16px}
+  .rp-sec{border-left:4px solid var(--c,#2e7d32);background:var(--card);border-radius:8px;padding:10px 14px;margin:16px 0 10px}.rp-sec b{text-transform:uppercase;font-size:13.5px}.rp-sec div{font-size:12.5px;color:var(--mute)}
+  .rp-g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px}.rp-g2>.card{margin:0}
+  .rp-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;text-align:center}.rp-big b{font-size:26px;display:block}.rp-big span{font-size:11.5px;color:var(--mute);text-transform:uppercase}
+  .rp-l{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:13.5px}.rp-l:last-child{border-bottom:0}
+  .rp-ok{color:#2e7d32}.rp-no{color:#c62828}.rp-at{color:#b26a00}`;
+  document.head.appendChild(st);
+})();
+const rpCor=p=>p==null?"#999":p>=.8?"#2e7d32":p>=.5?"#e0a100":"#c62828";
+const rpPct=(a,b)=>b?a/b:null;
+const rpFmt=p=>p==null?"—":Math.round(p*100)+"%";
+const rpBar=(p,c)=>`<div class="rp-bar" style="--c:${c||rpCor(p)}"><span style="width:${Math.round((p||0)*100)}%"></span></div>`;
+const rpQuando=x=>new Date((x.data||"")+"T"+(String(x.hora||"00:00").slice(0,5))+":00");
+function rpDados(){
+  const h=hojeIso(),at=resAtivos(),ids=new Set(at.map(r=>r.id)),agora=Date.now(),P=xmcfg("pres"),RC=xmcfg("res");
+  const vit=(P.vitais||[]).filter(x=>ids.has(x.res));
+  const vit8=vit.filter(x=>agora-rpQuando(x)<=8*3600e3&&rpQuando(x)<=agora+6e4);
+  const ultVit=Object.fromEntries(at.map(r=>[r.id,vit.filter(x=>x.res===r.id).reduce((m,x)=>!m||rpQuando(x)>rpQuando(m)?x:m,null)]));
+  const sl=marSlots(h),tol=Number.isFinite(+empresa().tolAtraso)?+empresa().tolAtraso:30,agHM=minDe(agoraHM());
+  const dadas=sl.filter(s=>S.medreg[s.id]&&S.medreg[s.id].status==="dado").length;
+  const atrasadas=sl.filter(s=>!S.medreg[s.id]&&s.h&&minDe(s.h)+tol<=agHM);
+  const medsAt=r=>(Array.isArray(r.meds)?r.meds:[]).filter(m=>(!m.inicio||m.inicio<=h)&&(!m.fim||m.fim>=h));
+  const evo=evoAll(),d7=addDaysIso(h,-6),evo7=evo.filter(e=>e.data>=d7&&e.data<=h&&ids.has(e.res));
+  const vac=new Set((P.vacinas||[]).map(x=>x.res)),paisi=P.paisi||{};
+  const rec=(P.receitas||[]).filter(x=>ids.has(x.res)),recUlt=rec.filter(x=>!rec.some(y=>y.res===x.res&&y.med===x.med&&(y.data||"")>(x.data||"")));
+  const completo=r=>!!(r.nasc&&(r.cpf||r.cpfNao)&&r.resp&&r.resp.nome&&r.resp.tel&&r.grau&&r.entrada);
+  const contrato=new Set((RC.contratos||[]).map(x=>x.res));
+  return{h,at,vit,vit8,ultVit,sl,dadas,atrasadas,medsAt,evo,evo7,vac,paisi,rec,recUlt,completo,contrato};
+}
+function rpAdocao(D){
+  const n=D.at.length,dias7=new Set(D.evo7.map(e=>e.data)).size,profs=new Set(D.evo7.map(e=>estNorm(e.prof||"")).filter(Boolean)).size;
+  const lanc7=D.evo7.length+["vitais","glicemia","elim","aceitacao","hidrico","decubito"].reduce((t,k)=>t+((xmcfg("pres")[k]||[]).filter(x=>(x.data||"")>=addDaysIso(D.h,-6)).length),0);
+  const acomp=D.at.flatMap(r=>((D.paisi[r.id]||{}).acomp||[])),abertos=acomp.filter(a=>!["Atingida","Não atingida","Suspensa"].includes(a.sit)).length;
+  const comMed=D.at.filter(r=>D.medsAt(r).length).length,exec=rpPct(D.dadas,D.sl.length);
+  const C=[
+    ["Cadastro","user",rpPct(D.at.filter(D.completo).length,n),`${D.at.filter(D.completo).length}/${n} residentes com ficha completa`,"nascimento, CPF, responsável, grau e entrada"],
+    ["Prontuário","clipboard",dias7/7,`${dias7}/7 dias com evolução`,`${D.evo.filter(e=>e.data===D.h).length} hoje · ${profs} profissionais · ${lanc7} lançamentos na semana`],
+    ["Vacinação","shield",rpPct(D.at.filter(r=>D.vac.has(r.id)).length,n),`${D.at.filter(r=>D.vac.has(r.id)).length}/${n} residentes`,D.vac.size?"com registro vacinal":"nenhuma vacina registrada"],
+    ["Medicamentos","pill",n?(rpPct(comMed,n)+(exec==null?rpPct(comMed,n):exec))/2:null,`cadastro ${rpFmt(rpPct(comMed,n))} · execução ${rpFmt(exec)}`,`${comMed}/${n} com prescrição vigente`],
+    ["Plano (PAISI)","sheet",rpPct(D.at.filter(r=>D.paisi[r.id]).length,n),`${D.at.filter(r=>D.paisi[r.id]).length}/${n} residentes com PAISI`,`${abertos} acompanhamento(s) em aberto`]];
+  const val=C.map(c=>c[2]).filter(x=>x!=null),score=val.length?val.reduce((a,b)=>a+b,0)/val.length:null;
+  return{C,score,abertos};
+}
+function rpPendencias(D){
+  const L=D.at.map(r=>{
+    const t=[],u=D.ultVit[r.id],hs=u?Math.floor((Date.now()-rpQuando(u))/3600e3):null;
+    if(hs==null)t.push(["sem sinal vital registrado",3]);else if(hs>=24)t.push([`sinal vital há ${hs}h`,hs>=48?3:2]);else if(hs>=8)t.push([`sinal vital há ${hs}h`,1]);
+    const atr=D.atrasadas.filter(s=>s.r.id===r.id).length;if(atr)t.push([`${atr} dose(s) atrasada(s)`,3]);
+    if(!D.paisi[r.id])t.push(["sem PAISI",1]);if(!D.vac.has(r.id))t.push(["sem registro vacinal",1]);
+    if(!(r.resp&&r.resp.nome))t.push(["sem responsável legal",2]);if(!D.completo(r))t.push(["cadastro incompleto",1]);
+    const venc=D.recUlt.filter(x=>x.res===r.id&&x.val&&x.val<D.h).length;if(venc)t.push([`${venc} receita(s) vencida(s)`,2]);
+    if(!D.medsAt(r).length)t.push(["sem prescrição",1]);
+    return{r,t,g:t.reduce((a,x)=>a+x[1],0)};
+  });
+  return L.filter(x=>x.t.length).sort((a,b)=>b.g-a.g);
+}
+function rpOperacional(D){
+  const n=D.at.length,cob=new Set(D.vit8.map(x=>x.res)),alt=D.vit8.filter(x=>xpVitaisFlags(x).length),semCol=D.at.filter(r=>!cob.has(r.id));
+  const fora=D.at.map(r=>({r,f:D.vit.filter(x=>x.res===r.id&&x.data===D.h).flatMap(x=>xpVitaisFlags(x))})).filter(x=>x.f.length);
+  const porRes=D.at.map(r=>({r,n:D.atrasadas.filter(s=>s.r.id===r.id).length})).filter(x=>x.n).sort((a,b)=>b.n-a.n);
+  const pend=rpPendencias(D),lac=[["sem registro vacinal",D.at.filter(r=>!D.vac.has(r.id)).length],["sem PAISI — Plano de Atenção Integral",D.at.filter(r=>!D.paisi[r.id]).length],["sem responsável legal",D.at.filter(r=>!(r.resp&&r.resp.nome)).length],["com cadastro incompleto",D.at.filter(r=>!D.completo(r)).length]].filter(x=>x[1]);
+  const ym=RDCP.ym,evoM=D.evo.filter(e=>(e.data||"").startsWith(ym)),cats=EVO_CATS.map(c=>{const l=evoM.filter(e=>e.cat===c),ult=D.evo.filter(e=>e.cat===c).reduce((m,e)=>e.data>m?e.data:m,"");return{c,n:l.length,p:new Set(l.map(e=>estNorm(e.prof||"")).filter(Boolean)).size,ult}}).filter(x=>x.n||x.ult);
+  const diasM=Math.max(1,Math.min(+ym.slice(5)===+D.h.slice(5,7)&&ym===D.h.slice(0,7)?+D.h.slice(8):new Date(+ym.slice(0,4),+ym.slice(5),0).getDate()));
+  const recVig=D.recUlt.filter(x=>!x.val||x.val>=D.h).length,recVenc=D.recUlt.filter(x=>x.val&&x.val<D.h&&x.val>=addDaysIso(D.h,-90)).length,semPresc=D.at.filter(r=>!D.medsAt(r).length).length;
+  let evt=null;try{evt=typeof indMes==="function"?indMes(ym).evt:null}catch(e){console.error(e)}
+  const sec=(t,s,c)=>`<div class="rp-sec" style="--c:${c}"><b>${t}</b><div>${s}</div></div>`;
+  const ab=(rid)=>`<button class="b sec sm" data-rpfi="${esc(rid)}">Ficha</button> <button class="b sec sm" data-rppz="${esc(rid)}">PAISI</button>`;
+  return sec("Acompanhamento do dia","Execução do cuidado nas últimas 8 horas e hoje","#c62828")+
+  `<div class="card"><h3 style="margin-top:0">Sinais vitais — últimas 8 horas</h3><div class="sub">Cobertura de medição (não é interpretação clínica)</div>
+    <div class="rp-big" style="margin-top:8px"><div><b style="color:${rpCor(rpPct(cob.size,n))}">${rpFmt(rpPct(cob.size,n))}</b><span>cobertura 8h · ${cob.size}/${n}</span></div><div><b>${D.vit8.length}</b><span>coletas registradas</span></div><div><b class="${alt.length?"rp-at":""}">${alt.length}</b><span>alterados</span></div></div>
+    ${rpBar(rpPct(cob.size,n))}${semCol.length?`<div class="sub">Sem coleta nas últimas 8h: ${semCol.map(r=>esc(resNome(r))).join(", ")}</div>`:""}</div>
+   <div class="rp-g2"><div class="card"><h3 style="margin-top:0">Administração de medicação — hoje</h3><div class="sub">Doses dadas entre as previstas para hoje</div>
+     <div class="rp-l"><span>${D.dadas}/${D.sl.length} doses administradas</span><b style="color:${rpCor(rpPct(D.dadas,D.sl.length))}">${rpFmt(rpPct(D.dadas,D.sl.length))}</b></div>${rpBar(rpPct(D.dadas,D.sl.length))}
+     <div class="sub">${D.sl.filter(s=>S.medreg[s.id]&&S.medreg[s.id].status!=="dado").length} recusada(s) ou indisponível(is) · tolerância de ${Number.isFinite(+empresa().tolAtraso)?+empresa().tolAtraso:30} min</div></div>
+    <div class="card"><h3 style="margin-top:0">Doses não realizadas — hoje</h3><div class="sub">Passaram do horário com tolerância e não foram registradas</div>
+     <div style="font-size:28px;font-weight:700" class="${porRes.length?"rp-no":"rp-ok"}">${porRes.length}</div><div class="sub" style="margin-bottom:6px">residente(s) com dose atrasada · ${D.atrasadas.length} dose(s)</div>
+     ${porRes.map(x=>`<div class="rp-l"><span>${esc(resNome(x.r))}</span><span>${x.n} atrasada(s)</span></div>`).join("")}</div></div>`+
+  sec("Indicadores de gestão","Sinais fora da faixa, eventos do mês e equipe mínima","#00897b")+
+  `<div class="rp-g2"><div class="card"><h3 style="margin-top:0">Sinais fora da faixa — hoje</h3><div style="font-size:28px;font-weight:700" class="${fora.length?"rp-at":"rp-ok"}">${fora.length}</div><div class="sub" style="margin-bottom:6px">residente(s) com registro fora da faixa</div>
+     ${fora.map(x=>{const c={};x.f.forEach(f=>{const k=String(f).split(/[ :]/)[0];c[k]=(c[k]||0)+1});return `<div class="rp-l"><span>${esc(resNome(x.r))}</span><span>${esc(Object.entries(c).map(([k,v])=>k+" ×"+v).join(" · "))}</span></div>`}).join("")}</div>
+    <div class="card"><h3 style="margin-top:0">Eventos do mês (RDC 502)</h3><div class="sub" style="margin-bottom:6px">Registrados em Cuidados e rotina → Ocorrências</div>
+     ${evt?Object.entries(evt).map(([k,v])=>`<div class="rp-l"><span>${esc(k)}</span><b class="${v?"rp-no":""}">${v}</b></div>`).join(""):`<div class="empty">Sem dados de ocorrências.</div>`}</div></div>
+   <div class="card" style="margin-top:12px"><h3 style="margin-top:0">Equipe mínima de cuidadores (RDC 502)</h3></div>${_rdcEquipe.html()}`+
+  sec("Pendências e ações","O que precisa de atenção agora","#e0a100")+
+  (lac.length?`<div class="card" style="background:#fff8e1"><h3 style="margin-top:0">Lacunas gerais</h3>${lac.map(([t,v])=>`<div class="rp-l"><span><b>${v}/${n} residentes (${rpFmt(rpPct(v,n))})</b> ${t}</span></div>`).join("")}</div>`:"")+
+  `<div class="card"><h3 style="margin-top:0">Pendências por residente</h3>${pend.length?`<div class="wrap"><table><thead><tr><th>Residente</th><th>Pendências</th><th class="n">Gravidade</th><th></th></tr></thead><tbody>${pend.map(x=>`<tr><td>${esc(resNome(x.r))} <span class="pill">${esc(GRAU_CURTO[x.r.grau]||"")}</span></td><td>${x.t.map(([t,g])=>`<span class="cc-chip ${g>=3?"al":g===2?"av":""}">${esc(t)}</span>`).join("")}</td><td class="n"><b>${x.g}</b></td><td style="white-space:nowrap">${ab(x.r.id)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">Nenhuma pendência. Parabéns à equipe.</div>`}</div>`+
+  sec("Equipe multidisciplinar",`Evoluções em ${esc(ym.slice(5)+"/"+ym.slice(0,4))} por categoria`,"#1565c0")+
+  `<div class="card">${cats.length?`<div class="wrap"><table><thead><tr><th>Categoria</th><th>Último lançamento</th><th class="n">Profissionais</th><th class="n">Lançamentos no mês</th></tr></thead><tbody>${cats.map(x=>`<tr><td><b>${esc(x.c)}</b></td><td>${x.ult?esc(brDate(x.ult))+` <span class="sub">(${daysBetweenIso(x.ult,D.h)===0?"hoje":daysBetweenIso(x.ult,D.h)+"d"})</span>`:"—"}</td><td class="n">${x.p}</td><td class="n">${x.n} <span class="sub">(~${(x.n/diasM).toFixed(1).replace(".",",")}/dia)</span></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">Nenhuma evolução registrada neste mês.</div>`}</div>`+
+  sec("Medicamentos","Prescrição, receitas e validade","#6a1b9a")+
+  `<div class="card"><div class="rp-big"><div><b class="${semPresc?"rp-at":""}">${semPresc}</b><span>residentes sem prescrição</span></div><div><b>${D.at.reduce((t,r)=>t+D.medsAt(r).length,0)}</b><span>medicamentos vigentes hoje</span></div><div><b>${recVig}</b><span>receitas vigentes</span></div><div><b class="${recVenc?"rp-no":""}">${recVenc}</b><span>receitas vencidas (90 dias)</span></div><div><b class="${D.atrasadas.length?"rp-no":""}">${D.atrasadas.length}</b><span>doses atrasadas agora</span></div></div></div>`;
+}
+/* gráfico de barras simples (por mês): empilhado ou lado a lado */
+function rpGraf(rot,series,empilha){
+  const tot=rot.map((_,i)=>empilha?series.reduce((t,s)=>t+(s.v[i]||0),0):Math.max(0,...series.map(s=>s.v[i]||0))),mx=Math.max(1,...tot),H=150;
+  const col=i=>empilha?`<div style="display:flex;flex-direction:column-reverse;width:60%;max-width:46px;margin:0 auto">${series.map(s=>s.v[i]?`<div title="${esc(s.n)}: ${s.v[i]}" style="height:${Math.round(s.v[i]/mx*H)}px;background:${s.c};color:#fff;font-size:11px;text-align:center;overflow:hidden">${s.v[i]}</div>`:"").join("")}</div>`
+    :`<div style="display:flex;gap:3px;align-items:flex-end;justify-content:center">${series.map(s=>`<div title="${esc(s.n)}: ${s.v[i]||0}" style="width:16px;height:${Math.round((s.v[i]||0)/mx*H)}px;background:${s.c}"></div>`).join("")}</div>`;
+  return `<div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-bottom:6px">${series.map(s=>`<span><span style="display:inline-block;width:10px;height:10px;background:${s.c};margin-right:4px"></span>${esc(s.n)}</span>`).join("")}</div>
+   <div style="display:flex;align-items:flex-end;gap:4px;height:${H+36}px;border-bottom:1px solid var(--line);overflow-x:auto">${rot.map((r,i)=>`<div style="flex:1;min-width:38px;text-align:center"><div style="font-size:11px;color:var(--mute)">${tot[i]||""}</div>${col(i)}</div>`).join("")}</div>
+   <div style="display:flex;gap:4px">${rot.map(r=>`<div style="flex:1;min-width:38px;text-align:center;font-size:11px;color:var(--mute)">${esc(r)}</div>`).join("")}</div>`;
+}
+const rpMesRot=ym=>["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"][+ym.slice(5)-1]+"/"+ym.slice(2,4);
+const rpMeses=(fimYm,n)=>Array.from({length:n},(_,i)=>addMesesIso(fimYm+"-01",i-n+1).slice(0,7));
+const rpAtivoEm=(r,d)=>!!(r.entrada&&r.entrada<=d&&(r.saida?r.saida>d:["Ativo","Hospitalizado",undefined,""].includes(r.sit)));
+/* ---------- Conformidade documental: quadro semáforo ---------- */
+const RP_SEM_N=12;
+function rpSemaforo(D){
+  const n=D.at.length,h=D.h,P=xmcfg("pres"),esc12=addDaysIso(h,-365);
+  const semResp=D.at.filter(r=>!(r.resp&&r.resp.nome)).length,semGrau=D.at.filter(r=>![1,2,3].includes(+r.grau)).length,incomp=D.at.filter(r=>!D.completo(r)).length;
+  const semPaisi=D.at.filter(r=>!D.paisi[r.id]).length,paisiVelho=D.at.filter(r=>D.paisi[r.id]&&(D.paisi[r.id].atualizadoEm||"")<addDaysIso(h,-730)).length;
+  const vac=(P.vacinas||[]).filter(x=>D.vac.has(x.res)),vac30=vac.filter(x=>x.prox&&x.prox>=h&&x.prox<=addDaysIso(h,30)).length,semVac=D.at.filter(r=>!D.vac.has(r.id)).length;
+  const pia=r=>r.plano&&(r.plano.objetivos||"").trim(),semPia=D.at.filter(r=>!pia(r)).length,piaVenc=D.at.filter(r=>pia(r)&&r.plano.revisao&&r.plano.revisao<h).length;
+  const escs=P.escalas||[],avaliados=D.at.filter(r=>escs.some(x=>x.res===r.id&&(x.data||"")>=esc12)).length,nenhuma=D.at.filter(r=>!escs.some(x=>x.res===r.id)).length;
+  const semPresc=D.at.filter(r=>!D.medsAt(r).length).length,recRen=D.recUlt.filter(x=>x.val&&x.val<=addDaysIso(h,30)).length;
+  const oc=xs("ocor2").filter(o=>(o.data||"").startsWith(RDCP.ym)),ocRdc=oc.filter(o=>OCO_RDC.includes(o.tipo)).length;
+  const docs=podeVer("docs")&&typeof dvAll==="function"?dvAll():null,estr=docs?docs.filter(d=>/alvar|avcb|bombeiro|planta|habite|licen/i.test((d.nome||"")+" "+(d.tipo||""))):null;
+  const estrVenc=estr?estr.filter(d=>{try{return dvInfo(d).dias<0}catch(e){return false}}).length:0;
+  const fotos=D.at.filter(r=>typeof xrFoto==="function"&&xrFoto(r.id)).length;
+  const pops=podeVer("docs")?(xmcfg("docs").pops||[]):null;
+  const card=xs("cardapio"),d7=Array.from({length:7},(_,i)=>addDaysIso(h,-i)),dias6=d7.filter(d=>new Set(card.filter(c=>c.data===d).map(c=>c.refeicao)).size>=6).length;
+  let ex=null,eq=null;try{ex=rdcExigido();eq=rdcEscalados(h,buildShifts())}catch(e){console.error(e)}
+  const rt=cgLista().filter(c=>c.rt).map(c=>c.nome),rtOk=rt.length&&integList().some(i=>ativoEm(i)&&rt.some(c=>estNorm(cargoDe(i))===estNorm(c)));
+  const S=(cond,cor)=>cond?cor:"verde";
+  return [
+    ["Art. 33","Registro do residente",`${semResp}/${n} sem responsável · ${semGrau} sem grau · ${incomp} com cadastro incompleto`,semResp||semGrau?"vermelho":incomp?"amarelo":"verde",["lista","Fichas dos residentes"]],
+    ["Art. 36-37","Plano de Atenção à Saúde (PAISI)",`${semPaisi}/${n} sem PAISI · ${paisiVelho} feitos há mais de 2 anos`,semPaisi?"vermelho":paisiVelho?"amarelo":"verde",["paisi","Abrir Plano de Atenção (PAISI)"]],
+    ["Art. 39","Vacinação",`${semVac}/${n} sem registro · ${vac30} dose(s) vencendo em 30 dias`,semVac?"vermelho":vac30?"amarelo":"verde",null],
+    ["PIA","Plano Individual de Atendimento (boa prática)",`${semPia}/${n} sem plano terapêutico · ${piaVenc} com revisão vencida`,semPia?"vermelho":piaVenc?"amarelo":"verde",null],
+    ["Art. 38","Avaliação multidimensional",`${avaliados}/${n} com avaliação nos últimos 12 meses · ${nenhuma} sem nenhuma`,nenhuma===n&&n?"vermelho":avaliados<n?"amarelo":"verde",["perfil","Ver avaliações"]],
+    ["Art. 40","Medicação",`${semPresc} sem prescrição · ${D.atrasadas.length} dose(s) atrasada(s) agora · ${recRen} receita(s) vencida(s) ou a renovar em 30 dias`,D.atrasadas.length?"vermelho":semPresc||recRen?"amarelo":"verde",null],
+    ["Art. 55/58/60","Indicadores mensais, eventos sentinela e notificação",`${oc.length} ocorrência(s) no mês · ${ocRdc} de acompanhamento obrigatório (quedas, lesão por pressão, diarreia...)`,ocRdc?"amarelo":"verde",null],
+    ["Art. 16","Estrutura física",estr==null?"sem acesso a Documentos":estr.length?`${estr.length} documento(s) de estrutura (alvará, AVCB, planta) · ${estrVenc} vencido(s)`:"nenhum documento de estrutura cadastrado (alvará, AVCB, planta)",estr==null||!estr.length?"cinza":estrVenc?"vermelho":"verde",null],
+    ["Art. 34","Identificação visual",`${fotos}/${n} residentes com foto no cadastro · placas e sinalização: verificação manual`,!n?"cinza":fotos===n?"verde":"amarelo",null],
+    ["Art. 41/46/47/52","POPs (geral, específicos, segurança)",pops==null?"sem acesso a Documentos":`${pops.length} POP(s) cadastrado(s)`,pops==null?"cinza":pops.length?"verde":"vermelho",null],
+    ["Art. 44","Alimentação (6 refeições)",card.length?`${dias6}/7 dias da última semana com as 6 refeições no cardápio`:"cardápio não cadastrado — verificação manual",!card.length?"cinza":dias6===7?"verde":"amarelo",null],
+    ["Art. 18","Recursos humanos",`${cgLista().length} cargo(s) · responsável técnico ${rtOk?"definido":"não definido"} · equipe mínima hoje: ${ex&&eq?`dia ${eq.dia.length}/${ex.dia}, noite ${eq.noite.length}/${ex.noite}`:"confira a escala"}`,!rtOk||(ex&&eq&&(eq.dia.length<ex.dia||eq.noite.length<ex.noite))?"vermelho":"verde",null]];
+}
+const RP_COR={verde:"#2e7d32",amarelo:"#e0a100",vermelho:"#c62828",cinza:"#bdbdbd"};
+function rpDocumental(D){
+  const I=rpSemaforo(D),n=D.at.length,P=xmcfg("pres"),h=D.h,dot=c=>`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${RP_COR[c]}"></span>`;
+  const pia=D.at.filter(r=>r.plano&&(r.plano.objetivos||"").trim()).length,paisi=D.at.filter(r=>D.paisi[r.id]).length,ambos=D.at.filter(r=>D.paisi[r.id]&&r.plano&&(r.plano.objetivos||"").trim()).length;
+  const g=k=>D.at.filter(r=>+r.grau===k).length,semGrau=D.at.filter(r=>![1,2,3].includes(+r.grau)).length,semResp=D.at.filter(r=>!(r.resp&&r.resp.nome)).length;
+  const pops=podeVer("docs")?(xmcfg("docs").pops||[]):null,vac=(P.vacinas||[]).filter(x=>D.vac.has(x.res)),prox=vac.filter(x=>x.prox&&x.prox>=h).sort((a,b)=>a.prox.localeCompare(b.prox));
+  let mi=null;try{mi=typeof indMes==="function"?indMes(RDCP.ym):null}catch(e){console.error(e)}
+  const oc=xs("ocor2").filter(o=>(o.data||"").startsWith(RDCP.ym)).sort((a,b)=>(a.data||"").localeCompare(b.data||""));
+  const sec=(t,s,c)=>`<div class="rp-sec" style="--c:${c}"><b>${t}</b><div>${s}</div></div>`;
+  return sec("Conformidade documental RDC 502","Situação acumulada, para auditoria","#1565c0")+
+  `<div class="card"><h3 style="margin-top:0">Quadro semáforo · Conformidade RDC 502</h3><div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin-bottom:8px">${[["verde","conforme"],["amarelo","atenção"],["vermelho","não conforme"],["cinza","sem verificação automática"]].map(([c,l])=>`<span>${dot(c)} ${l}</span>`).join("")}</div>
+   <div class="wrap"><table><thead><tr><th></th><th>Item</th><th>Descrição</th><th>Indicador</th><th>Ação</th></tr></thead><tbody>${I.map(([a,t,ind,c,ac])=>`<tr><td>${dot(c)}</td><td style="white-space:nowrap"><b>${esc(a)}</b></td><td>${esc(t)}</td><td>${esc(ind)}</td><td>${ac?`<button class="b sec sm" data-rpac="${ac[0]}">${esc(ac[1])} →</button>`:"—"}</td></tr>`).join("")}</tbody></table></div>
+   <p class="sub" style="margin:8px 0 0">Os artigos são indicados para consulta. Confira sempre o texto da RDC 502/2021 vigente.</p></div>
+  <div class="rp-g2"><div class="card"><h3 style="margin-top:0">Planos do residente</h3><div class="sub">${n} residentes ativos · PAISI · PIA (plano terapêutico, boa prática)</div>
+     <div class="rp-l" style="margin-top:8px"><span>PAISI</span><span>${paisi}/${n} (${rpFmt(rpPct(paisi,n))})</span></div>${rpBar(rpPct(paisi,n),"#2e7d32")}${n-paisi?`<span class="cc-chip al">${n-paisi} sem registro</span>`:""}
+     <div class="rp-l" style="margin-top:8px"><span>PIA</span><span>${pia}/${n} (${rpFmt(rpPct(pia,n))})</span></div>${rpBar(rpPct(pia,n),"#1565c0")}${n-pia?`<span class="cc-chip al">${n-pia} sem registro</span>`:""}
+     <div class="callout" style="margin-top:10px"><b>${ambos}/${n}</b> com PAISI e PIA em dia.</div></div>
+   <div class="card"><h3 style="margin-top:0">Cadastro e documentação</h3><div class="sub">${n} residentes ativos</div>
+     <div class="rp-big" style="margin-top:8px"><div><b>${g(1)}</b><span>Grau I</span></div><div><b>${g(2)}</b><span>Grau II</span></div><div><b>${g(3)}</b><span>Grau III</span></div></div>
+     <div style="margin-top:8px">${semGrau?`<span class="cc-chip av">${semGrau} sem grau classificado</span>`:""}${semResp?`<span class="cc-chip al">${semResp} sem responsável legal</span>`:""}${D.at.filter(r=>!D.contrato.has(r.id)).length?`<span class="cc-chip av">${D.at.filter(r=>!D.contrato.has(r.id)).length} sem contrato registrado</span>`:""}</div></div>
+   <div class="card"><h3 style="margin-top:0">POPs</h3>${pops==null?`<div class="empty">Seu perfil não vê Documentos.</div>`:pops.length?pops.slice(0,12).map(p=>`<div class="rp-l"><span>${esc(p.titulo||"")}</span><span class="sub">${esc(p.area||"")}${p.versao?" · v"+esc(p.versao):""}</span></div>`).join(""):`<div class="empty">Sem POPs cadastrados. Eles ficam em Documentos → POPs e protocolos.</div>`}</div>
+   <div class="card"><h3 style="margin-top:0">Vacinação</h3>${vac.length?`<div class="rp-big"><div><b>${D.at.filter(r=>D.vac.has(r.id)).length}/${n}</b><span>residentes com registro</span></div><div><b>${vac.length}</b><span>doses registradas</span></div><div><b>${prox.filter(x=>x.prox<=addDaysIso(h,30)).length}</b><span>próximas doses em 30 dias</span></div></div>${prox.slice(0,6).map(x=>`<div class="rp-l"><span>${esc(resNomeDe(x.res))} · ${esc(x.vac||"")}</span><span>${esc(brDate(x.prox))}</span></div>`).join("")}`:`<div class="empty">Sem registros de vacinação. Registre em Prontuário → Vacinas e campanhas.</div>`}</div></div>`+
+  sec("Indicadores do mês",`Mês de referência: ${esc(rpMesRot(RDCP.ym))} (troque no seletor do topo)`,"#6a1b9a")+
+  `<div class="rp-g2"><div class="card"><h3 style="margin-top:0">Indicadores mensais</h3><div class="sub">Taxa por 1.000 residentes-dia${mi?` · ${mi.rd} residentes-dia no mês`:""}</div>
+     ${mi?Object.entries(mi.evt).map(([k,v])=>`<div class="rp-l"><span>${esc(k)}</span><span><b class="${v?"rp-no":""}">${v}</b>${mi.rd?` <span class="sub">(${(v/mi.rd*1000).toFixed(2).replace(".",",")}‰)</span>`:""}</span></div>`).join(""):`<div class="empty">Sem dados.</div>`}</div>
+   <div class="card"><h3 style="margin-top:0">Eventos sentinela e ocorrências</h3><div class="sub">Registradas em Cuidados e rotina → Ocorrências</div>
+     ${oc.length?oc.map(o=>`<div class="rp-l"><span>${esc(brDate(o.data||""))} · <b>${esc(o.tipo||"")}</b> · ${esc(resNomeDe(o.res))}</span><span class="${o.grav==="grave"?"rp-no":o.grav==="moderada"?"rp-at":""}">${esc(o.grav||"")}</span></div>`).join(""):`<div class="empty">Nenhuma ocorrência registrada no mês.</div>`}</div></div>`;
+}
+/* ---------- Perfil: avaliações por domínio, residentes hoje e evolução mensal ---------- */
+const RP_DOM=[["Dependência funcional","Escala de Katz / Barthel",["katz","barthel"]],["Fragilidade","IVCF-20",["ivcf"]],["Cognição","Mini-Exame do Estado Mental (MEEM)",["meem"]],["Humor","Escala de depressão geriátrica (GDS-15)",["gds"]],["Nutrição","MNA (completa ou triagem)",["mna","mnasf"]],["Risco de queda","Escala de Downton",["downton"]],["Risco de lesão por pressão","Escala de Braden",["braden"]]];
+function rpPerfil(D){
+  const n=D.at.length,h=D.h,E=xmcfg("pres").escalas||[],a12=addDaysIso(h,-365),podeReg=podeEd("pres");
+  const dom=RP_DOM.map(([t,s,ks])=>{const ult=D.at.map(r=>E.filter(x=>x.res===r.id&&ks.includes(x.escala)).reverse().sort((a,b)=>(b.data||"").localeCompare(a.data||""))[0]).filter(Boolean);
+    const cl={};ult.forEach(x=>cl[x.classe]=(cl[x.classe]||0)+1);return{t,s,ks,n:ult.length,cl,velho:ult.filter(x=>(x.data||"")<a12).length}});
+  const comAlguma=dom.filter(d=>d.ks.length);
+  const idades=D.at.map(r=>idadeDe(r.nasc)).filter(x=>x!==""&&Number.isFinite(x));
+  const bar=(L,cor)=>L.map(([k,v])=>`<div class="rp-l" style="border:0;padding:3px 0"><span>${esc(k)}</span><span><b>${v}</b> <span class="sub">${rpFmt(rpPct(v,n))}</span></span></div>${rpBar(rpPct(v,n),cor)}`).join("");
+  const faixa=i=>i===""||!Number.isFinite(i)?"Sem data de nascimento":i<60?"menos de 60":i<65?"60 a 64":i<75?"65 a 74":i<85?"75 a 84":"85 ou mais";
+  const FX=["menos de 60","60 a 64","65 a 74","75 a 84","85 ou mais"],cnt=(f,ks)=>ks.map(k=>[k,D.at.filter(r=>f(r)===k).length]);
+  const sexo=r=>r.sexo==="Feminino"||r.sexo==="Masculino"?r.sexo:"Não informado",grau=r=>GRAU_CURTO[r.grau]||"Sem classificação";
+  // evolução mensal: situação no último dia de cada mês
+  const M=rpMeses(h.slice(0,7),12),fimM=ym=>{const f=mesFimIso(ym);return f>h?h:f},ativos=ym=>resAll().filter(r=>rpAtivoEm(r,fimM(ym)));
+  const dims={grau:[["Grau I","#81c784"],["Grau II","#e0a100"],["Grau III","#c62828"],["Sem classificação","#bdbdbd"]].map(([k,c])=>({n:k,c,f:r=>grau(r)===k})),
+    sexo:[["Feminino","#ec407a"],["Masculino","#1e88e5"],["Não informado","#bdbdbd"]].map(([k,c])=>({n:k,c,f:r=>sexo(r)===k})),
+    faixa:[...FX,"Sem data de nascimento"].map((k,i)=>({n:k,c:["#90caf9","#64b5f6","#42a5f5","#1e88e5","#1565c0","#bdbdbd"][i],f:r=>faixa(idadeDe(r.nasc))===k}))};
+  const dm=dims[RDCP.evo]||dims.grau;
+  return `<div class="card" style="background:#f3f8ff"><div>Residentes ativos com avaliação registrada: ${comAlguma.map(d=>`<b>${esc(d.t.toLowerCase())}</b> ${rpFmt(rpPct(d.n,n))}`).join(" · ")}</div>
+    ${comAlguma.filter(d=>d.n<n).map(d=>`<div class="rp-l"><span><b>${n-d.n}</b> sem ${esc(d.s)} (${esc(d.t.toLowerCase())})</span>${podeReg?`<button class="b sec sm" data-rpesc>Registrar →</button>`:""}</div>`).join("")}</div>
+   <div class="rp-sec" style="--c:#1565c0"><b>Avaliações por domínio</b><div>A escala usada em cada domínio, quantos foram avaliados e o resultado da última avaliação</div></div>
+   <div class="card"><div class="wrap"><table><thead><tr><th>Domínio</th><th>Residentes avaliados</th><th>Faixa da última avaliação</th><th class="n">Há mais de 12 meses</th><th></th></tr></thead><tbody>${dom.map(d=>`<tr><td><b>${esc(d.t)}</b><div class="sub">${esc(d.s)}</div></td>
+    <td>${d.n?`<b>${d.n}</b> de ${n} (${rpFmt(rpPct(d.n,n))})${rpBar(rpPct(d.n,n),"#1565c0")}`:`<span class="pill">Sem registro</span>`}</td><td>${Object.keys(d.cl).length?esc(Object.entries(d.cl).map(([k,v])=>`${k} (${v})`).join(", ")):"—"}</td><td class="n">${d.n?d.velho:"—"}</td>
+    <td>${podeReg&&d.ks.length?`<button class="b sec sm" data-rpesc>Registrar</button>`:""}</td></tr>`).join("")}</tbody></table></div></div>
+   <div class="rp-sec" style="--c:#1565c0"><b>Residentes ativos hoje</b><div>Sexo, idade, grau de dependência e faixa etária registrados no cadastro</div></div>
+   <div class="card rp-g2" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div><div class="sub">IDADE MÉDIA</div><div style="font-size:26px;font-weight:700">${idades.length?(idades.reduce((a,b)=>a+b,0)/idades.length).toFixed(1).replace(".",","):"—"} anos</div><div class="sub">${idades.length?`de ${Math.min(...idades)} a ${Math.max(...idades)} anos · `:""}${n} residentes</div>
+     <div class="sub" style="margin-top:10px">SEXO</div>${bar(cnt(sexo,["Feminino","Masculino","Não informado"]).filter(x=>x[1]||x[0]!=="Não informado"),"#1565c0")}</div>
+    <div><div class="sub">GRAU DE DEPENDÊNCIA</div>${bar(cnt(grau,["Grau I","Grau II","Grau III","Sem classificação"]),"#1565c0")}</div>
+    <div><div class="sub">FAIXA ETÁRIA</div>${bar(cnt(r=>faixa(idadeDe(r.nasc)),[...FX,...(D.at.some(r=>!r.nasc)?["Sem data de nascimento"]:[])]),"#1565c0")}</div></div>
+   <div class="rp-sec" style="--c:#1565c0"><b>Evolução mensal</b><div>Situação no último dia de cada mês, nos últimos 12 meses</div></div>
+   <div class="card"><div class="row" style="margin-bottom:10px">${[["grau","Grau"],["sexo","Sexo"],["faixa","Faixa etária"]].map(([k,l])=>`<button class="b ${(RDCP.evo||"grau")===k?"":"sec"} sm" style="flex:none" data-rpevo="${k}">${l}</button>`).join("")}</div>
+    ${rpGraf(M.map(rpMesRot),dm.map(s=>({n:s.n,c:s.c,v:M.map(ym=>ativos(ym).filter(s.f).length)})).filter(s=>s.v.some(Boolean)),true)}
+    <p class="sub" style="margin-top:8px">Montado a partir das datas de entrada e saída do cadastro. O grau e o sexo são os de hoje.</p></div>`;
+}
+/* ---------- Admissões e saídas: período de 3, 6 ou 12 meses ---------- */
+function rpAdmissoes(){
+  const h=hojeIso(),per=RDCP.per||12,M=rpMeses(h.slice(0,7),per),ini=M[0]+"-01",L=resAll().filter(r=>r.nome),cap=typeof capacidadeCasa==="function"?capacidadeCasa():0;
+  const fimM=ym=>{const f=mesFimIso(ym);return f>h?h:f},rot=M.map((ym,i)=>i===M.length-1?`01–${h.slice(8)}/${h.slice(5,7)}`:rpMesRot(ym));
+  const ent=L.filter(r=>r.entrada&&r.entrada>=ini&&r.entrada<=h),sai=L.filter(r=>r.saida&&r.saida>=ini&&r.saida<=h);
+  const dIni=addDaysIso(ini,-1),noIni=L.filter(r=>rpAtivoEm(r,dIni)),hoje=resAtivos().length,ficaram=noIni.filter(r=>resAtivo(r)).length;
+  const perm=r=>r.entrada&&r.saida?Math.max(0,daysBetweenIso(r.entrada,r.saida)):null;
+  const Mot=(xmcfg("res").motivos||[]),motivo=r=>{const m=Mot.filter(x=>x.res===r.id).slice(-1)[0];return m?m.tipo:r.sit==="Óbito"?"Óbito":"Não informado"};
+  const mc={};sai.forEach(r=>{const k=motivo(r);mc[k]=(mc[k]||0)+1});
+  const ps=sai.map(perm).filter(x=>x!=null).sort((a,b)=>a-b),med=ps.length?ps[Math.floor((ps.length-1)/2)]:null;
+  const noMes=(l,k)=>M.map(ym=>l.filter(r=>(r[k]||"").startsWith(ym)).length);
+  const faixaP=[["até 7 dias",0,7,"#ffe0b2"],["8 a 30 dias",8,30,"#ffb74d"],["31 a 180 dias",31,180,"#fb8c00"],["mais de 180 dias",181,1e9,"#e65100"]];
+  const linhas=M.map(ym=>{const a=ym+"-01",f=fimM(ym),i0=L.filter(r=>rpAtivoEm(r,addDaysIso(a,-1)));return{ym,ini:i0.length,adm:L.filter(r=>(r.entrada||"").startsWith(ym)).length,sai:L.filter(r=>(r.saida||"").startsWith(ym)).length,obi:L.filter(r=>(r.saida||"").startsWith(ym)&&r.sit==="Óbito").length,fim:L.filter(r=>rpAtivoEm(r,f)).length,fic:i0.filter(r=>rpAtivoEm(r,f)).length}});
+  const k=(i,v,s,l)=>`<div class="rp-k">${ic(i)}<div><b>${v}</b><div class="sub">${s}</div><span>${l}</span></div></div>`;
+  return `<div class="row" style="margin-bottom:6px"><span class="sub" style="align-self:center;flex:none">Período</span>${[3,6,12].map(p=>`<button class="b ${per===p?"":"sec"} sm" style="flex:none" data-rpper="${p}">${p} meses</button>`).join("")}</div>
+   <div class="sub" style="margin-bottom:8px">De ${esc(brDate(ini))} a ${esc(brDate(h))}. Admissão pela data de entrada; saída pela data informada no cadastro.${resAtivos().filter(r=>!r.entrada).length?` <b>${resAtivos().filter(r=>!r.entrada).length} residente(s) ativo(s) sem data de entrada</b> não entram no histórico: preencha na ficha cadastral.`:""}</div>
+   <div class="card rp-kpi">${k("users",ent.length,`${ent.filter(resAtivo).length} continuam ativos`,"Admissões")}${k("undo",sai.length,`${sai.filter(r=>r.sit==="Óbito").length} por óbito`,"Saídas")}${k("merge",(hoje-noIni.length>=0?"+":"")+(hoje-noIni.length),`${noIni.length} em ${esc(brDate(dIni))} → ${hoje} hoje`,"Saldo")}${k("heart",noIni.length?rpFmt(rpPct(ficaram,noIni.length)):"—",`${ficaram} de ${noIni.length} residentes`,"Permanecem desde "+esc(brDate(dIni)))}${cap?k("home",rpFmt(rpPct(hoje,cap)),`${hoje}/${cap} vagas`,"Ocupação hoje"):""}</div>
+   <div class="rp-g2" style="grid-template-columns:2fr 1fr"><div class="card"><h3 style="margin-top:0">Admissões e saídas por mês</h3>${rpGraf(rot,[{n:"Admissões",c:"#1e88e5",v:noMes(L,"entrada")},{n:"Saídas",c:"#fb8c00",v:noMes(L,"saida")}],false)}</div>
+    <div class="card"><h3 style="margin-top:0">Motivo das saídas</h3>${sai.length?Object.entries(mc).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`<div class="rp-l" style="border:0"><span>${esc(m)}</span><span><b>${v}</b> <span class="sub">${rpFmt(rpPct(v,sai.length))}</span></span></div>${rpBar(rpPct(v,sai.length),"#fb8c00")}`).join("")+`<div class="sub" style="margin-top:6px">Permanência mediana de quem saiu: ${med==null?"—":med+" dias"}. O motivo vem de Residentes → Ex-residentes e motivos.</div>`:`<div class="empty">Nenhuma saída no período.</div>`}</div></div>
+   <div class="rp-g2"><div class="card"><h3 style="margin-top:0">Tempo de permanência de quem saiu</h3>${rpGraf(rot,faixaP.map(([n,a,b,c])=>({n,c,v:M.map(ym=>sai.filter(r=>(r.saida||"").startsWith(ym)&&perm(r)!=null&&perm(r)>=a&&perm(r)<=b).length)})),true)}</div>
+    <div class="card"><h3 style="margin-top:0">Admitidos no período: situação hoje</h3>${rpGraf(rot,[["Continuam ativos","#1e88e5",r=>resAtivo(r)],["Saíram com até 7 dias","#ffcc80",r=>!resAtivo(r)&&perm(r)!=null&&perm(r)<=7],["Saíram com mais de 7 dias","#fb8c00",r=>!resAtivo(r)&&(perm(r)==null||perm(r)>7)]].map(([n,c,f])=>({n,c,v:M.map(ym=>ent.filter(r=>r.entrada.startsWith(ym)&&f(r)).length)})),true)}</div></div>
+   <div class="card"><h3 style="margin-top:0">Mês a mês</h3><div class="wrap"><table><thead><tr><th>Mês</th><th class="n">Início</th><th class="n">Admissões</th><th class="n">Saídas</th><th class="n">Óbitos</th><th class="n">Fim</th><th class="n">Permaneceram do início</th></tr></thead><tbody>
+    ${linhas.map(x=>`<tr><td>${esc(rpMesRot(x.ym))}</td><td class="n">${x.ini}</td><td class="n">${x.adm}</td><td class="n">${x.sai}</td><td class="n">${x.obi}</td><td class="n">${x.fim}</td><td class="n">${x.fic} (${x.ini?rpFmt(rpPct(x.fic,x.ini)):"—"})</td></tr>`).join("")}</tbody></table></div></div>`;
+}
+ROD_PG.rdc={
+  sub:"Execução do dia e conformidade documental da casa. Os números saem dos registros feitos pela equipe no sistema.",
+  html(){
+    const D=rpDados(),A=rpAdocao(D);let pend=[];try{pend=rpSemaforo(D).filter(x=>x[3]==="vermelho"||x[3]==="amarelo")}catch(e){console.error(e)}
+    let corpo;try{corpo=RDCP.tab==="doc"?rpDocumental(D):RDCP.tab==="perfil"?rpPerfil(D):RDCP.tab==="adm"?rpAdmissoes():rpOperacional(D)}catch(e){console.error(e);corpo=`<div class="card"><div class="empty">Não foi possível montar esta aba (algum registro está num formato inesperado): ${esc(e.message)}</div></div>`}
+    return `<div class="card"><div class="row" style="align-items:flex-end"><div style="flex:none"><label>Mês de referência</label><input type="month" id="rpym" value="${esc(RDCP.ym)}" style="width:180px"></div><button class="b sec" id="rpat" style="flex:none">Atualizar</button><span class="sub" style="align-self:center">Atualizado às ${esc(agoraHM())}. A data das contas “de hoje” é sempre hoje; o mês vale para evoluções, eventos e admissões.</span></div></div>
+     <div class="card rp-kpi">${[["users",D.at.length,"Residentes ativos"],["pill",D.at.reduce((t,r)=>t+D.medsAt(r).length,0),"Medicamentos cadastrados"],["check",`${rpFmt(rpPct(D.dadas,D.sl.length))} <small style="font-size:13px">${D.dadas}/${D.sl.length}</small>`,"Doses administradas hoje"],["heart",`${rpFmt(rpPct(new Set(D.vit8.map(x=>x.res)).size,D.at.length))} <small style="font-size:13px">${new Set(D.vit8.map(x=>x.res)).size}/${D.at.length}</small>`,"Sinais vitais — últimas 8h"]].map(([i,v,l])=>`<div class="rp-k">${ic(i)}<div><b>${v}</b><span>${l}</span></div></div>`).join("")}</div>
+     <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Uso do sistema pela equipe</h3><span class="pill" style="background:${rpCor(A.score)};color:#fff">Nota geral: ${rpFmt(A.score)}</span></div>
+      <div class="rp-ad" style="margin-top:10px">${A.C.map(([t,i,p,l1,l2])=>`<div class="rp-a" style="--c:${rpCor(p)}"><h5>${ic(i)} ${t}</h5><b>${rpFmt(p)}</b><div>${esc(l1)}</div><i>${esc(l2)}</i></div>`).join("")}</div>${rpBar(A.score)}</div>
+     <div class="rp-tabs">${RDCP_TABS.map(([k,l,i])=>`<button data-rptab="${k}" class="${RDCP.tab===k?"on":""}">${ic(i)}${l}${k==="doc"&&pend.length?` <span class="pill s-falta">${pend.length}/${RP_SEM_N}</span>`:""}</button>`).join("")}</div>${corpo}`;
+  },
+  bind(){
+    document.querySelectorAll("[data-rptab]").forEach(b=>b.onclick=()=>{RDCP.tab=b.dataset.rptab;go(ROUTE,true)});
+    const y=$("rpym");if(y)y.onchange=()=>{if(/^\d{4}-\d{2}$/.test(y.value)){RDCP.ym=y.value;go(ROUTE,true)}};
+    const a=$("rpat");if(a)a.onclick=()=>go(ROUTE,true);
+    document.querySelectorAll("[data-rpfi]").forEach(b=>b.onclick=()=>openResidente(b.dataset.rpfi));
+    document.querySelectorAll("[data-rppz]").forEach(b=>b.onclick=()=>paisiAbrir(b.dataset.rppz));
+    if(RDCP.tab==="op")_rdcEquipe.bind();
+    document.querySelectorAll("[data-rpper]").forEach(b=>b.onclick=()=>{RDCP.per=+b.dataset.rpper;go(ROUTE,true)});
+    document.querySelectorAll("[data-rpevo]").forEach(b=>b.onclick=()=>{RDCP.evo=b.dataset.rpevo;go(ROUTE,true)});
+    document.querySelectorAll("[data-rpesc]").forEach(b=>b.onclick=()=>{if(typeof xpEscalaForm==="function")xpEscalaForm()});
+    document.querySelectorAll("[data-rpac]").forEach(b=>b.onclick=()=>{const k=b.dataset.rpac;
+      if(k==="perfil"){RDCP.tab="perfil";go(ROUTE,true)}
+      else if(k==="paisi"){if(typeof ccEscolheRes==="function")ccEscolheRes("Plano de Atenção (PAISI)",paisiAbrir);else go("pres")}
+      else if(typeof ccRender==="function"){CC.pag="res";CC.sel="";go("home")}else go("res")});
+  }
+};
 /* ================= início ================= */
 go("home");
 initRuntime();

@@ -207,3 +207,20 @@ test('plantão noturno trocado com previsto de 11h lançado à mão: saldo zero'
   assert.strictEqual(u.rows.find(r => r.day === '2026-11-13').saldo, 0);
   assert.strictEqual(u.t.saldo, 0);
 });
+
+// 12x36: feriado é plantão normal (o feriado já está incluso na escala). Faltar no plantão do feriado é falta.
+const bel = { id: 'bel', uid: 8, nome: 'Bel', nomeCompleto: 'Bel Teste', turno: '1', escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1, cicloInicio: '2026-11-15', admissao: '2026-01-05', situacao: 'Ativo' };
+const base1236 = marcacoes => ({ integrantes: { bel }, marcacoes: { ...antiga, ...marcacoes }, ocorr: {}, config: { geral: { turnos: [diurno12] } } });
+
+test('12x36: plantão em feriado sem batida é falta (não some como "feriado")', () => {
+  const u = calcula(base1236({}), '2026-11-15', '2026-11-15'); // 15/11, Proclamação da República, dia de plantão
+  assert.strictEqual(u.rows[0].status, 'falta');
+  assert.strictEqual(u.t.faltas, 1);
+  assert.strictEqual(u.pendencies.map(p => p.kind).join(), 'falta');
+});
+
+test('escala semanal: feriado sem batida continua sendo feriado (sem falta)', () => {
+  const u = calcula(baseDiurno({}), '2026-11-02', '2026-11-02'); // 02/11, Finados, segunda
+  assert.strictEqual(u.rows[0].status, 'feriado');
+  assert.strictEqual(u.t.faltas, 0);
+});

@@ -99,8 +99,7 @@ function xpbNovidades(forca){
   const ov=openModal(`<h3>Novidades da versão ${XPB_VERSAO}</h3><ul style="margin:8px 0 8px 18px">${XPB_NOVID.map(n=>`<li style="margin:3px 0">${f6Esc(n)}</li>`).join("")}</ul><p class="sub">Procure por “Mais recursos desta tela” no fim de cada tela.</p><div style="text-align:right"><button class="b" id="xpbnv">Entendi</button></div>`);
   ov.querySelector("#xpbnv").onclick=()=>{try{localStorage.setItem("hiro_ver",XPB_VERSAO)}catch(e){}ov.remove()};
 }
-const _regN=registrarEntrada;
-registrarEntrada=function(){const a=_entrou;_regN.apply(this,arguments);if(!a&&_entrou)setTimeout(()=>xpbNovidades(false),2500)};
+// a janela de novidades não abre mais sozinha depois do login (pedido do Enzo, 09/12/2026)
 xmReg("home","novidades","Participação","Novidades desta versão",()=>f6Card("Novidades da versão "+XPB_VERSAO,"",`<ul style="margin-left:18px">${XPB_NOVID.map(n=>`<li style="margin:3px 0">${f6Esc(n)}</li>`).join("")}</ul>`),()=>{});
 /* --- integrações: o que existe e o que não é possível (472–479) --- */
 xmReg("acesso","integr","Sistema","Integrações: o que existe",()=>f6Card("Situação das integrações","Este sistema roda no navegador, sem servidor próprio. Por isso integrações que exigem servidor, chaves de acesso ou envio automático não são possíveis aqui. Veja o que já existe e o caminho alternativo.",f6Tbl(["Integração","Situação","Como fazer hoje"],[[

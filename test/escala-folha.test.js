@@ -150,3 +150,31 @@ test('aviso 12x36: ciclo com a data certa não avisa', () => {
   const e = ctxAviso(diurnoAviso)({ id: 'v', uid: 2, turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1, cicloInicio: '2026-10-27' }, 2, D11);
   assert.strictEqual(e, null);
 });
+
+// 12x36 com turno que não é de plantão: o previsto de cada plantão sai com as horas do turno (ex.: 9h)
+function ctxTurno(turnos) {
+  const c = { turnosList: () => turnos, esc: s => String(s) };
+  vm.createContext(c);
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('009-turnos-integrantes.js', 'const WD_FULL', 'const integList'),
+    trecho('004-ajustes-de-escala-por-dia.js', 'const periodsFor=', 'function dedupe('),
+    linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
+    trecho('004-ajustes-de-escala-por-dia.js', 'function aviso1236Turno(', '// trechos do período'), 'this.f={aviso1236Turno};'].join('\n'), c);
+  return c.f.aviso1236Turno;
+}
+const t44 = { no: 2, nome: 'Diurno comercial', texto: '08:00-12:00, 13:00-18:00', dias: { 4: '08:00-12:00, 13:00-17:00' } };
+const t12 = { no: 5, nome: 'Plantão', texto: '07:00-19:00', dias: {} };
+const t11 = { no: 6, nome: 'Plantão com intervalo', texto: '07:00-13:00, 14:00-19:00', dias: {} };
+
+test('aviso: 12x36 com turno de 9h/8h avisa e diz as horas', () => {
+  const t = ctxTurno([t44])({ turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1 });
+  assert.ok(t && /9h ou 8h/.test(t), t);
+});
+
+test('aviso: 12x36 com turno de 12h (ou 11h com intervalo) não avisa', () => {
+  assert.strictEqual(ctxTurno([t12])({ turno: 5, escalaModo: 'impar' }), null);
+  assert.strictEqual(ctxTurno([t11])({ turno: 6, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1 }), null);
+});
+
+test('aviso: escala semanal com turno de 9h não avisa (não é 12x36)', () => {
+  assert.strictEqual(ctxTurno([t44])({ turno: 2, escalaModo: 'semana', dias: [0, 1, 2, 3, 4] }), null);
+});

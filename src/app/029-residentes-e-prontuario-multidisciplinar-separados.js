@@ -154,7 +154,7 @@ function pgPres(){
     const p=r.plano||{};
     corpo=`<div class="card"><h2>Plano terapêutico individual</h2><label>Objetivos (o que a pessoa quer e pode alcançar)</label><textarea id="ppo" style="min-height:70px">${esc(p.objetivos||"")}</textarea><label>Intervenções e responsáveis</label><textarea id="ppi" style="min-height:90px">${esc(p.intervencoes||"")}</textarea>
      <div class="row"><div style="flex:0 0 220px"><label>Próxima revisão</label><input type="date" id="ppr" value="${p.revisao||""}"></div><div class="sub" style="align-self:flex-end">${p.atualizadoEm?"Atualizado em "+brDate(p.atualizadoEm):"Ainda não preenchido"}. A Visão geral avisa quando a revisão vencer.</div></div>
-     <div class="row" style="margin-top:12px"><button class="b" id="ppsv" style="flex:none">Salvar plano</button></div></div>`;
+     <div class="row" style="margin-top:12px"><button class="b" id="ppsv" style="flex:none">Salvar plano</button><button class="b sec" id="pppaisi" style="flex:none">Abrir o PAISI (plano de atenção integral)</button></div></div>`;
   }
   return cab+`<div class="card"><div class="row" style="align-items:flex-end"><div><label>Residente</label><select id="pvres">${rs.map(x=>`<option value="${x.id}" ${x.id===r.id?"selected":""}>${esc(resNome(x))}${resAtivo(x)?"":" ("+(x.sit||"")+")"}</option>`).join("")}</select></div>
     <div style="flex:3"><div class="nm" style="font-size:16px"><b>${esc(r.nome)}</b> ${idadeDe(r.nasc)?`· ${idadeDe(r.nasc)} anos`:""} · quarto ${esc(r.quarto||"—")} · <span class="pill ${+r.grau===3?"s-pendencia":+r.grau===2?"s-atestado":"s-ok"}">${GRAU_CURTO[r.grau]||"—"}</span></div>
@@ -178,6 +178,7 @@ function bindPres(){
   document.querySelectorAll("[data-pmsus]").forEach(b=>b.onclick=()=>{resSave(resAll().map(x=>x.id===r.id?{...x,meds:(x.meds||[]).map(m=>m.id===b.dataset.pmsus?{...m,fim:hojeIso()}:m)}:x));toast("Medicamento suspenso.");re()});
   document.querySelectorAll("[data-pmdel]").forEach(b=>b.onclick=async()=>{if(await askConfirm("Remover este medicamento da lista?","Remover")){resSave(resAll().map(x=>x.id===r.id?{...x,meds:(x.meds||[]).filter(m=>m.id!==b.dataset.pmdel)}:x));re()}});
   const ss=$("pssv");if(ss)ss.onclick=()=>{resSave(resAll().map(x=>x.id===r.id?{...x,alergias:$("psa").value.trim(),restricoes:$("psr").value.trim(),diag:$("psd").value.trim()}:x));toast("Saúde e alimentação salvas.");re()};
+  const pz=$("pppaisi");if(pz)pz.onclick=()=>paisiAbrir(r.id);
   const ps=$("ppsv");if(ps)ps.onclick=()=>{resSave(resAll().map(x=>x.id===r.id?{...x,plano:{objetivos:$("ppo").value.trim(),intervencoes:$("ppi").value.trim(),revisao:$("ppr").value||"",atualizadoEm:hojeIso()}}:x));toast("Plano terapêutico salvo.");re()};
 }
 function openEvolucao(resId,retifica){

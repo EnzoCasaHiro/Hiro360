@@ -6,7 +6,7 @@ Sistema interno da Casa Hiro (RH, ponto, banco de horas, documentos de integrant
 
 ## Como o projeto é montado
 - Servidor: `server.js` (Node 22+, `node:http`, sem framework) e `lib/`. Dados reais ficam em `data/` (fora do git) — **nunca leia, apague ou mova nada em `data/`**.
-- Front-end: edite só `src/app/NNN-*.js`. `public/app.js` e `public/index.html` são gerados por `npm run montar`; nunca edite `public/` à mão (exceto `public/host.js` e `public/vendor/`).
+- Front-end: edite só `src/app/NNN-*.js` (sistema geral) e `src/cuidados/NNN-*.js` (Central de Cuidados, endereço `/cuidados`, carregada depois do `app.js`). `public/app.js`, `public/index.html`, `public/cuidados.js` e `public/cuidados.html` são gerados por `npm run montar`; nunca edite `public/` à mão (exceto `public/host.js` e `public/vendor/`).
 - `089-inicio.js` precisa continuar sendo a última parte (chama `go("home")`).
 - Antes de dizer que terminou: `npm run montar` e `npm test`. Para mudança visível, abra a tela no navegador (servidor de teste com `DATA_DIR` temporário) e olhe.
 
