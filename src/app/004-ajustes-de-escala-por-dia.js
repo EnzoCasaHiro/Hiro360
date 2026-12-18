@@ -70,10 +70,27 @@ function igNaData(ig,iso){
   if(!v)return ig;const o={...ig};ESC_CAMPOS.forEach(k=>o[k]=v[k]);return o;
 }
 // minutos por semana de uma escala de dias fixos (soma do turno em cada dia marcado); 0 nas outras escalas
-function escalaMinSemana(g){
+function escalaMinSemana(g,tl){
   if(!g||!g.turno||(g.escalaModo&&g.escalaModo!=="semana"))return 0;
-  const t=turnosList().find(x=>String(x.no)===String(g.turno));if(!t)return 0;
+  const t=(tl||turnosList()).find(x=>String(x.no)===String(g.turno));if(!t)return 0;
   return(g.dias||[0,1,2,3,4]).reduce((s,w)=>{const r=shiftSummary((t.dias&&t.dias[w])||t.texto);return s+(r?r.min:0)},0);
+}
+// limite da escala por semana: 44h até 15/12/2026; a partir de 16/12/2026, no máximo 42h
+const ESC_42H="2026-12-16";
+const escalaLimiteMin=iso=>String(iso||"")>=ESC_42H?42*60:44*60;
+// média de minutos por semana de qualquer escala (dias fixos, ciclo, pares/ímpares), para conferir o limite
+function escalaMediaSemana(g,tl){
+  if(!g||!g.turno)return 0;if(!g.escalaModo||g.escalaModo==="semana")return escalaMinSemana(g,tl);
+  const t=(tl||turnosList()).find(x=>String(x.no)===String(g.turno));if(!t)return 0;
+  const sem=[0,1,2,3,4,5,6].reduce((s,w)=>{const r=shiftSummary((t.dias&&t.dias[w])||t.texto);return s+(r?r.min:0)},0);
+  if(g.escalaModo==="ciclo"){const tr=+g.cicloTrab||1,fo=+(g.cicloFolga??1)||0;return Math.round(sem*tr/(tr+fo))}
+  return Math.round(sem/2); // pares/ímpares: dia sim, dia não
+}
+// texto do erro quando a escala passa do limite daquela data; null se está dentro
+// tl: lista de turnos ainda não salva (ao editar os turnos)
+function escalaAcimaLimite(g,iso,tl){
+  const m=escalaMediaSemana(g,tl),l=escalaLimiteMin(iso),h=x=>String(Math.round(x/6)/10).replace(".",",")+"h";
+  return m>l?`A escala soma ${h(m)} por semana${g.escalaModo&&g.escalaModo!=="semana"?" (em média)":""} e o máximo é ${h(l)}${l<44*60?" desde 16/12/2026":""}. Tire um dia de trabalho ou use um turno mais curto.`:null;
 }
 function escalaNome(g){
   if(!g||!g.turno)return"Sem escala";

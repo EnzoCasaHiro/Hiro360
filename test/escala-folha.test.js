@@ -209,3 +209,41 @@ test('troca só do horário (mesma escala, outro turno) também vira linha nova'
   assert.strictEqual(l.length, 2);
   assert.strictEqual(l[0].texto, '26/11 a 10/12: 12x36 · 08:00 às 12:00 e 13:00 às 16:48');
 });
+
+// limite da escala: 44h por semana até 15/12/2026; a partir de 16/12/2026, no máximo 42h (em qualquer tipo de escala)
+function ctxLimite() {
+  const c = { turnosList: () => [{ no: 1, texto: '08:00-12:00, 13:00-17:48', dias: {} }, { no: 2, texto: '07:00-19:00', dias: {} }, { no: 3, texto: '08:00-16:00', dias: {} }, { no: 4, texto: '08:00-12:00, 13:00-16:24', dias: {} }] };
+  vm.createContext(c);
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('009-turnos-integrantes.js', 'const WD_FULL', 'const integList'),
+    trecho('004-ajustes-de-escala-por-dia.js', 'const periodsFor', 'function dedupe('),
+    trecho('004-ajustes-de-escala-por-dia.js', '// minutos por semana de uma escala', 'function escalaNome('), 'this.f={escalaLimiteMin,escalaMediaSemana,escalaAcimaLimite};'].join('\n'), c);
+  return c.f;
+}
+
+test('limite semanal: 44h até 15/12/2026 e 42h a partir de 16/12/2026', () => {
+  const f = ctxLimite();
+  assert.strictEqual(f.escalaLimiteMin('2026-12-15'), 44 * 60);
+  assert.strictEqual(f.escalaLimiteMin('2026-12-16'), 42 * 60);
+  assert.strictEqual(f.escalaLimiteMin('2027-03-01'), 42 * 60);
+});
+
+test('44h (8h48 de seg a sex) passa até 15/12 e é recusada a partir de 16/12', () => {
+  const f = ctxLimite(), g = { turno: 1, escalaModo: 'semana', dias: [0, 1, 2, 3, 4] };
+  assert.strictEqual(f.escalaMediaSemana(g), 44 * 60);
+  assert.strictEqual(f.escalaAcimaLimite(g, '2026-12-15'), null);
+  assert.match(f.escalaAcimaLimite(g, '2026-12-16'), /44h por semana.*42h/);
+});
+
+test('42h (8h24 de seg a sex) e 12x36 de 12h estão dentro do limite novo', () => {
+  const f = ctxLimite();
+  assert.strictEqual(f.escalaAcimaLimite({ turno: 4, escalaModo: 'semana', dias: [0, 1, 2, 3, 4] }, '2026-12-20'), null);
+  assert.strictEqual(f.escalaMediaSemana({ turno: 2, escalaModo: 'par' }), 42 * 60);
+  assert.strictEqual(f.escalaAcimaLimite({ turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1 }, '2026-12-20'), null);
+});
+
+test('ciclo 6x1 de 8h (48h por semana) é recusado a partir de 16/12', () => {
+  const f = ctxLimite(), g = { turno: 3, escalaModo: 'ciclo', cicloTrab: 6, cicloFolga: 1 };
+  assert.strictEqual(f.escalaMediaSemana(g), 48 * 60);
+  assert.ok(f.escalaAcimaLimite(g, '2026-12-16'));
+  assert.strictEqual(f.escalaAcimaLimite({}, '2026-12-16'), null, 'sem turno (folga) não tem limite a conferir');
+});

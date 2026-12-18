@@ -133,10 +133,27 @@ function igNaData(ig,iso){
   if(!v)return ig;const o={...ig};ESC_CAMPOS.forEach(k=>o[k]=v[k]);return o;
 }
 // minutos por semana de uma escala de dias fixos (soma do turno em cada dia marcado); 0 nas outras escalas
-function escalaMinSemana(g){
+function escalaMinSemana(g,tl){
   if(!g||!g.turno||(g.escalaModo&&g.escalaModo!=="semana"))return 0;
-  const t=turnosList().find(x=>String(x.no)===String(g.turno));if(!t)return 0;
+  const t=(tl||turnosList()).find(x=>String(x.no)===String(g.turno));if(!t)return 0;
   return(g.dias||[0,1,2,3,4]).reduce((s,w)=>{const r=shiftSummary((t.dias&&t.dias[w])||t.texto);return s+(r?r.min:0)},0);
+}
+// limite da escala por semana: 44h até 15/12/2026; a partir de 16/12/2026, no máximo 42h
+const ESC_42H="2026-12-16";
+const escalaLimiteMin=iso=>String(iso||"")>=ESC_42H?42*60:44*60;
+// média de minutos por semana de qualquer escala (dias fixos, ciclo, pares/ímpares), para conferir o limite
+function escalaMediaSemana(g,tl){
+  if(!g||!g.turno)return 0;if(!g.escalaModo||g.escalaModo==="semana")return escalaMinSemana(g,tl);
+  const t=(tl||turnosList()).find(x=>String(x.no)===String(g.turno));if(!t)return 0;
+  const sem=[0,1,2,3,4,5,6].reduce((s,w)=>{const r=shiftSummary((t.dias&&t.dias[w])||t.texto);return s+(r?r.min:0)},0);
+  if(g.escalaModo==="ciclo"){const tr=+g.cicloTrab||1,fo=+(g.cicloFolga??1)||0;return Math.round(sem*tr/(tr+fo))}
+  return Math.round(sem/2); // pares/ímpares: dia sim, dia não
+}
+// texto do erro quando a escala passa do limite daquela data; null se está dentro
+// tl: lista de turnos ainda não salva (ao editar os turnos)
+function escalaAcimaLimite(g,iso,tl){
+  const m=escalaMediaSemana(g,tl),l=escalaLimiteMin(iso),h=x=>String(Math.round(x/6)/10).replace(".",",")+"h";
+  return m>l?`A escala soma ${h(m)} por semana${g.escalaModo&&g.escalaModo!=="semana"?" (em média)":""} e o máximo é ${h(l)}${l<44*60?" desde 16/12/2026":""}. Tire um dia de trabalho ou use um turno mais curto.`:null;
 }
 function escalaNome(g){
   if(!g||!g.turno)return"Sem escala";
@@ -1122,7 +1139,7 @@ function renderResult(R){
     return `<div class="card"><div class="uhead"><div class="avatar">${esc(initials(u.nome))}</div>
      <div class="grow"><button class="namebtn" data-oc="${u.uid}" title="Lançar atestado ou justificativa">${esc(u.nome)}</button>
       <button class="b sec sm" data-rn="${u.uid}" title="Editar nome" style="padding:3px 7px;margin-left:6px">${ic("user")}</button>
-      <div class="sub">ID ${u.uid} · <span class="depto ${deptoClass(u.depto)}">${esc(u.depto)}</span>${u.turno?` · turno ${esc(u.turno)}`:` · <i>sem turno definido</i>`}${u.ig&&u.ig.id&&!u.ig.admissao?` · <b style="color:var(--bad,#B3261E)" title="Sem a admissão, os dias antes de a pessoa entrar aparecem como falta">sem data de admissão</b>`:""}${(()=>{const m=escalaDaFolha(u,R).min;return m>44*60?` · <b style="color:var(--bad,#B3261E)" title="A soma do turno nos dias marcados passa de 44h por semana. O previsto e o banco de horas são calculados com esse valor: confira o turno e os dias da semana da escala.">escala de ${String(Math.round(m/6)/10).replace(".",",")}h semanais (acima de 44h)</b>`:""})()}</div></div>
+      <div class="sub">ID ${u.uid} · <span class="depto ${deptoClass(u.depto)}">${esc(u.depto)}</span>${u.turno?` · turno ${esc(u.turno)}`:` · <i>sem turno definido</i>`}${u.ig&&u.ig.id&&!u.ig.admissao?` · <b style="color:var(--bad,#B3261E)" title="Sem a admissão, os dias antes de a pessoa entrar aparecem como falta">sem data de admissão</b>`:""}${(()=>{const g=u.ig&&u.ig.id?igNaData(u.ig,R.end):null,m=escalaMediaSemana(g),l=escalaLimiteMin(R.end),lh=l/60+"h";return m>l?` · <b style="color:var(--bad,#B3261E)" title="A escala passa de ${lh} por semana${l<44*60?" (limite desde 16/12/2026)":""}. O previsto e o banco de horas são calculados com esse valor: confira o turno e os dias da escala em Escalas e turnos.">escala de ${String(Math.round(m/6)/10).replace(".",",")}h semanais (acima de ${lh})</b>`:""})()}</div></div>
      <button class="b sec sm" data-oc="${u.uid}">${ic("plus")} Lançar ocorrência</button>
      <button class="b sec sm" data-mk="${u.uid}" data-mday="${u.rows[0]?u.rows[0].day:R.start}" data-mpicker="1">${ic("clock")} Editar marcações</button>
      <button class="b sec sm" data-pln="${u.uid}">${ic("sheet")} Planilha</button>
@@ -1286,7 +1303,7 @@ function pgTurnos(){
     <td><select data-e="turno"><option value="">Folga / sem escala</option>${turnosList().map(t=>`<option value="${t.no}" ${String(i.turno)===String(t.no)?"selected":""}>${t.no} · ${esc(t.nome||t.texto)}</option>`).join("")}</select></td>
     <td><div class="escalabox">
      <select data-e="modo" style="max-width:220px;margin-bottom:8px"><option value="semana" ${(i.escalaModo||"semana")==="semana"?"selected":""}>Dias fixos da semana</option><option value="ciclo" ${i.escalaModo==="ciclo"?"selected":""}>Ciclo (ex.: 12x36, 6x1…)</option><option value="par" ${i.escalaModo==="par"?"selected":""}>Dias pares do mês</option><option value="impar" ${i.escalaModo==="impar"?"selected":""}>Dias ímpares do mês</option></select>
-     ${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
+     ${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${(()=>{const a=escalaAcimaLimite(i,hojeIso());return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px;color:var(--bad,#B3261E)"><b>Acima do limite semanal:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
    </tbody></table></div>`:`<div class="empty">Nenhum integrante cadastrado. Carregue o arquivo do relógio na aba Ponto ou cadastre no Prontuário.</div>`}</div>`;
 }
 function turnoRow(t,i){
@@ -1401,6 +1418,7 @@ function openEscalaHist(igId){
     const x={ate,turno,escalaModo:F.escalaModo};
     if(F.escalaModo==="semana"){if(!F.dias.length)return er("Marque os dias da semana em que trabalhava.");x.dias=F.dias.slice()}
     if(F.escalaModo==="ciclo"){x.cicloTrab=+$o("#ehtrab").value||1;x.cicloFolga=+$o("#ehfolga").value||0;x.cicloInicio=$o("#ehini").value||"";if(!x.cicloInicio)return er("Informe uma data em que a pessoa trabalhou nesse ciclo.")}
+    if(ate>=ESC_42H){const e=escalaAcimaLimite(x,ate);if(e)return er(e+" (essa escala valeu até "+brDate(ate)+").")}
     salva([...(S.integrantes[ig.id].escalaHist||[]).filter(h=>h.ate!==ate),x]);
     toast("Escala anterior lançada. O ponto foi recalculado.");$o("#ehate").value="";paint();
   };
@@ -1488,6 +1506,8 @@ function bindTurnos(){
       if(!shiftSummary(t.texto))return toast(`Turno ${t.no}: período padrão inválido.`,true);
       for(const w in(t.dias||{}))if(t.dias[w]&&!shiftSummary(t.dias[w]))return toast(`Turno ${t.no}: período inválido em ${WD_FULL[w]}.`,true);
     }
+    // turno mais longo não pode deixar a escala de alguém acima do limite semanal (42h desde 16/12/2026)
+    for(const ig of integList().filter(i=>!semPonto(i)&&ativoEm(i))){const e=escalaAcimaLimite(ig,hojeIso(),D);if(e&&escalaMediaSemana(ig,D)>escalaMediaSemana(ig))return toast(`${nomeInteg(ig)}: ${e}`,true)}
     saveCfg({turnos:D.map(t=>({no:+t.no,nome:t.nome||"",texto:t.texto,dias:{...(t.dias||{})}}))});toast("Turnos salvos.");TURN_DRAFT=null;
     if(POINT.result)calcular(false);setTimeout(()=>go("turnos",true),50);
   };
@@ -1530,15 +1550,16 @@ function bindTurnos(){
       const pills=tr.querySelectorAll(".daypill");if(pills.length)o.dias=[...pills].filter(b=>b.classList.contains("on")).map(b=>+b.dataset.day);
       const ct=tr.querySelector("[data-e=cicloTrab]"),cf=tr.querySelector("[data-e=cicloFolga]"),ci=tr.querySelector("[data-e=cicloInicio]");
       if(ct)o.cicloTrab=+ct.value||1;if(cf)o.cicloFolga=+cf.value||0;if(ci)o.cicloInicio=ci.value||"";
-      put("integrantes",ig.id,o);if(POINT.result)calcular(false);
+      const er=escalaAcimaLimite(o,hojeIso());if(er){toast(er,true);go("turnos",true);return false}
+      put("integrantes",ig.id,o);if(POINT.result)calcular(false);return true;
     };
-    tr.querySelector("[data-e=turno]").onchange=()=>{save();toast("Escala atualizada.");go("turnos",true)};
-    tr.querySelector("[data-e=modo]").onchange=()=>{save();toast("Escala atualizada.");go("turnos",true)};
-    tr.querySelectorAll("[data-e=cicloTrab],[data-e=cicloFolga],[data-e=cicloInicio]").forEach(el=>el.onchange=()=>{save();toast("Escala atualizada.")});
-    tr.querySelectorAll(".daypill").forEach(b=>b.onclick=()=>{b.classList.toggle("on");save();toast("Escala atualizada.")});
+    tr.querySelector("[data-e=turno]").onchange=()=>{if(save()){toast("Escala atualizada.");go("turnos",true)}};
+    tr.querySelector("[data-e=modo]").onchange=()=>{if(save()){toast("Escala atualizada.");go("turnos",true)}};
+    tr.querySelectorAll("[data-e=cicloTrab],[data-e=cicloFolga],[data-e=cicloInicio]").forEach(el=>el.onchange=()=>{if(save())toast("Escala atualizada.")});
+    tr.querySelectorAll(".daypill").forEach(b=>b.onclick=()=>{b.classList.toggle("on");if(save())toast("Escala atualizada.")});
     const p1=tr.querySelector("[data-preset1212]"),p2=tr.querySelector("[data-preset61]");
-    if(p1)p1.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=1;tr.querySelector("[data-e=cicloFolga]").value=1;{const ci=tr.querySelector("[data-e=cicloInicio]"),ig=S.integrantes[tr.dataset.id];if(ci&&!ci.value&&ig)ci.value=inicio1236({...ig,turno:tr.querySelector("[data-e=turno]").value})}save();toast("Ciclo 12×36 aplicado.");go("turnos",true)};
-    if(p2)p2.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=6;tr.querySelector("[data-e=cicloFolga]").value=1;save();toast("Ciclo 6×1 aplicado.");go("turnos",true)};
+    if(p1)p1.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=1;tr.querySelector("[data-e=cicloFolga]").value=1;{const ci=tr.querySelector("[data-e=cicloInicio]"),ig=S.integrantes[tr.dataset.id];if(ci&&!ci.value&&ig)ci.value=inicio1236({...ig,turno:tr.querySelector("[data-e=turno]").value})}if(save()){toast("Ciclo 12×36 aplicado.");go("turnos",true)}};
+    if(p2)p2.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=6;tr.querySelector("[data-e=cicloFolga]").value=1;if(save()){toast("Ciclo 6×1 aplicado.");go("turnos",true)}};
   });
 }
 

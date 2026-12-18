@@ -20,7 +20,7 @@ function pgTurnos(){
     <td><select data-e="turno"><option value="">Folga / sem escala</option>${turnosList().map(t=>`<option value="${t.no}" ${String(i.turno)===String(t.no)?"selected":""}>${t.no} · ${esc(t.nome||t.texto)}</option>`).join("")}</select></td>
     <td><div class="escalabox">
      <select data-e="modo" style="max-width:220px;margin-bottom:8px"><option value="semana" ${(i.escalaModo||"semana")==="semana"?"selected":""}>Dias fixos da semana</option><option value="ciclo" ${i.escalaModo==="ciclo"?"selected":""}>Ciclo (ex.: 12x36, 6x1…)</option><option value="par" ${i.escalaModo==="par"?"selected":""}>Dias pares do mês</option><option value="impar" ${i.escalaModo==="impar"?"selected":""}>Dias ímpares do mês</option></select>
-     ${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
+     ${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${(()=>{const a=escalaAcimaLimite(i,hojeIso());return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px;color:var(--bad,#B3261E)"><b>Acima do limite semanal:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
    </tbody></table></div>`:`<div class="empty">Nenhum integrante cadastrado. Carregue o arquivo do relógio na aba Ponto ou cadastre no Prontuário.</div>`}</div>`;
 }
 function turnoRow(t,i){
@@ -135,6 +135,7 @@ function openEscalaHist(igId){
     const x={ate,turno,escalaModo:F.escalaModo};
     if(F.escalaModo==="semana"){if(!F.dias.length)return er("Marque os dias da semana em que trabalhava.");x.dias=F.dias.slice()}
     if(F.escalaModo==="ciclo"){x.cicloTrab=+$o("#ehtrab").value||1;x.cicloFolga=+$o("#ehfolga").value||0;x.cicloInicio=$o("#ehini").value||"";if(!x.cicloInicio)return er("Informe uma data em que a pessoa trabalhou nesse ciclo.")}
+    if(ate>=ESC_42H){const e=escalaAcimaLimite(x,ate);if(e)return er(e+" (essa escala valeu até "+brDate(ate)+").")}
     salva([...(S.integrantes[ig.id].escalaHist||[]).filter(h=>h.ate!==ate),x]);
     toast("Escala anterior lançada. O ponto foi recalculado.");$o("#ehate").value="";paint();
   };
@@ -222,6 +223,8 @@ function bindTurnos(){
       if(!shiftSummary(t.texto))return toast(`Turno ${t.no}: período padrão inválido.`,true);
       for(const w in(t.dias||{}))if(t.dias[w]&&!shiftSummary(t.dias[w]))return toast(`Turno ${t.no}: período inválido em ${WD_FULL[w]}.`,true);
     }
+    // turno mais longo não pode deixar a escala de alguém acima do limite semanal (42h desde 16/12/2026)
+    for(const ig of integList().filter(i=>!semPonto(i)&&ativoEm(i))){const e=escalaAcimaLimite(ig,hojeIso(),D);if(e&&escalaMediaSemana(ig,D)>escalaMediaSemana(ig))return toast(`${nomeInteg(ig)}: ${e}`,true)}
     saveCfg({turnos:D.map(t=>({no:+t.no,nome:t.nome||"",texto:t.texto,dias:{...(t.dias||{})}}))});toast("Turnos salvos.");TURN_DRAFT=null;
     if(POINT.result)calcular(false);setTimeout(()=>go("turnos",true),50);
   };
@@ -264,15 +267,16 @@ function bindTurnos(){
       const pills=tr.querySelectorAll(".daypill");if(pills.length)o.dias=[...pills].filter(b=>b.classList.contains("on")).map(b=>+b.dataset.day);
       const ct=tr.querySelector("[data-e=cicloTrab]"),cf=tr.querySelector("[data-e=cicloFolga]"),ci=tr.querySelector("[data-e=cicloInicio]");
       if(ct)o.cicloTrab=+ct.value||1;if(cf)o.cicloFolga=+cf.value||0;if(ci)o.cicloInicio=ci.value||"";
-      put("integrantes",ig.id,o);if(POINT.result)calcular(false);
+      const er=escalaAcimaLimite(o,hojeIso());if(er){toast(er,true);go("turnos",true);return false}
+      put("integrantes",ig.id,o);if(POINT.result)calcular(false);return true;
     };
-    tr.querySelector("[data-e=turno]").onchange=()=>{save();toast("Escala atualizada.");go("turnos",true)};
-    tr.querySelector("[data-e=modo]").onchange=()=>{save();toast("Escala atualizada.");go("turnos",true)};
-    tr.querySelectorAll("[data-e=cicloTrab],[data-e=cicloFolga],[data-e=cicloInicio]").forEach(el=>el.onchange=()=>{save();toast("Escala atualizada.")});
-    tr.querySelectorAll(".daypill").forEach(b=>b.onclick=()=>{b.classList.toggle("on");save();toast("Escala atualizada.")});
+    tr.querySelector("[data-e=turno]").onchange=()=>{if(save()){toast("Escala atualizada.");go("turnos",true)}};
+    tr.querySelector("[data-e=modo]").onchange=()=>{if(save()){toast("Escala atualizada.");go("turnos",true)}};
+    tr.querySelectorAll("[data-e=cicloTrab],[data-e=cicloFolga],[data-e=cicloInicio]").forEach(el=>el.onchange=()=>{if(save())toast("Escala atualizada.")});
+    tr.querySelectorAll(".daypill").forEach(b=>b.onclick=()=>{b.classList.toggle("on");if(save())toast("Escala atualizada.")});
     const p1=tr.querySelector("[data-preset1212]"),p2=tr.querySelector("[data-preset61]");
-    if(p1)p1.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=1;tr.querySelector("[data-e=cicloFolga]").value=1;{const ci=tr.querySelector("[data-e=cicloInicio]"),ig=S.integrantes[tr.dataset.id];if(ci&&!ci.value&&ig)ci.value=inicio1236({...ig,turno:tr.querySelector("[data-e=turno]").value})}save();toast("Ciclo 12×36 aplicado.");go("turnos",true)};
-    if(p2)p2.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=6;tr.querySelector("[data-e=cicloFolga]").value=1;save();toast("Ciclo 6×1 aplicado.");go("turnos",true)};
+    if(p1)p1.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=1;tr.querySelector("[data-e=cicloFolga]").value=1;{const ci=tr.querySelector("[data-e=cicloInicio]"),ig=S.integrantes[tr.dataset.id];if(ci&&!ci.value&&ig)ci.value=inicio1236({...ig,turno:tr.querySelector("[data-e=turno]").value})}if(save()){toast("Ciclo 12×36 aplicado.");go("turnos",true)}};
+    if(p2)p2.onclick=()=>{tr.querySelector("[data-e=cicloTrab]").value=6;tr.querySelector("[data-e=cicloFolga]").value=1;if(save()){toast("Ciclo 6×1 aplicado.");go("turnos",true)}};
   });
 }
 
