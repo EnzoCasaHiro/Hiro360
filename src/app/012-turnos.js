@@ -8,7 +8,7 @@ function pgTurnos(){
   <div class="card"><h2>Turnos da casa</h2>
    <p class="sub" style="margin:0 0 10px">Escreva os períodos como 08:00-12:00, 13:30-17:30. Se algum dia da semana tiver horário diferente — sexta mais curta, sábado só de manhã — abra "Personalizar por dia" e ajuste só aquele dia; o resto segue o padrão.</p>
    <div id="tl">${shifts.map((t,i)=>turnoRow(t,i)).join("")}</div>
-   <div class="row" style="margin-top:6px"><button class="b sec" id="tadd" style="flex:none">${ic("plus")} Novo turno</button><button class="b" id="tsave" style="flex:none">Salvar turnos</button></div></div>
+   <div class="row" style="margin-top:6px"><button class="b" id="mtnovo" style="flex:none">${ic("plus")} Montar turno (5x2, 6x1, 12x36)</button><button class="b sec" id="tadd" style="flex:none">${ic("plus")} Novo turno à mão</button><button class="b" id="tsave" style="flex:none">Salvar turnos</button></div></div>
   ${pgFeriados()}
   ${pgEscalaCalendario()}
   ${pgAlertasEscala()}
@@ -20,7 +20,7 @@ function pgTurnos(){
     <td><select data-e="turno"><option value="">Folga / sem escala</option>${turnosList().map(t=>`<option value="${t.no}" ${String(i.turno)===String(t.no)?"selected":""}>${t.no} · ${esc(t.nome||t.texto)}</option>`).join("")}</select></td>
     <td><div class="escalabox">
      <select data-e="modo" style="max-width:220px;margin-bottom:8px"><option value="semana" ${(i.escalaModo||"semana")==="semana"?"selected":""}>Dias fixos da semana</option><option value="ciclo" ${i.escalaModo==="ciclo"?"selected":""}>Ciclo (ex.: 12x36, 6x1…)</option><option value="par" ${i.escalaModo==="par"?"selected":""}>Dias pares do mês</option><option value="impar" ${i.escalaModo==="impar"?"selected":""}>Dias ímpares do mês</option></select>
-     ${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${(()=>{const a=escalaAcimaLimite(i,hojeIso());return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px;color:var(--bad,#B3261E)"><b>Acima do limite semanal:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
+     <button type="button" class="b sec sm" data-mtig="${esc(i.id)}" style="margin-bottom:8px">Montar escala (entrada, intervalo e folgas)</button>${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${(()=>{const a=escalaAcimaLimite(i,hojeIso());return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px;color:var(--bad,#B3261E)"><b>Acima do limite semanal:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
    </tbody></table></div>`:`<div class="empty">Nenhum integrante cadastrado. Carregue o arquivo do relógio na aba Ponto ou cadastre no Prontuário.</div>`}</div>`;
 }
 function turnoRow(t,i){
@@ -215,6 +215,8 @@ function bindTurnos(){
   $("tl").querySelectorAll("[data-dayval]").forEach(inp=>inp.onchange=()=>{
     const i=+inp.closest("[data-i]").dataset.i,w=+inp.dataset.dayval,t=D[i];t.dias=t.dias||{};t.dias[w]=inp.value;go("turnos",true);
   });
+  {const mn=$("mtnovo");if(mn)mn.onclick=()=>mtAbrir()}
+  document.querySelectorAll("[data-mtig]").forEach(b=>b.onclick=()=>mtAbrir(b.dataset.mtig));
   $("tadd").onclick=()=>{D.push({no:Math.max(0,...D.map(t=>+t.no||0))+1,nome:"",texto:"08:00-17:00",dias:{}});go("turnos",true)};
   $("tsave").onclick=()=>{
     const nos=D.map(t=>+t.no);

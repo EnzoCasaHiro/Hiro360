@@ -42,7 +42,7 @@ function marHtml(){
       <td>${g?xPill(MAR_ST[g.status][1],MAR_ST[g.status][0])+`<div class="sub">${esc(xNomeInteg(g.por)||"")}${g.conf?" · conf. "+esc(xNomeInteg(g.conf)):""}${g.obs?" · "+esc(g.obs):""}</div>`:atras?xPill(3,"atrasada"):xPill(1,"a administrar")}</td>
       <td style="white-space:nowrap">${pode?(g?`<button class="b sec sm" data-mar="${s.id}|desfaz">Desfazer</button>`:`<button class="b sm" data-mar="${s.id}|dado">Administrado</button> <button class="b sec sm" data-mar="${s.id}|recusado">Recusou</button> <button class="b sec sm" data-mar="${s.id}|indisponivel">Faltou</button>`):""}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty" style="margin-top:12px">Nenhum medicamento com horário para este dia. Cadastre os medicamentos no Prontuário, aba “Medicamentos em uso”. Aceito horários como “8h e 20h”, “08:00, 14:00” ou “8/8h”.</div>`}
    <p class="sub" style="margin:10px 0 0">Registro interno de apoio à rotina. A prescrição válida é a assinada pelo médico. Horários do tipo “6/6h” são interpretados automaticamente (06h, 12h, 18h e 00h); confira.</p></div>
-   ${controlados.length?`<div class="card"><h2>Estoque dos remédios</h2><p class="sub" style="margin:0 0 6px">Cada residente tem o seu. Cada dose registrada como “Administrado” desconta do saldo.</p>${controlados.map(({r,m})=>{const n=medEstNivel(m);return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}${m.controlado?` <span class="pill s-atestado">controlado</span>`:""}</div><div class="sub">${esc(medEstTxt(m))}</div></div>${n?xPill(n,n===3?"acabou":n===2?"acabando":"comprar logo"):""}${medEstPode()?`<button class="b sec sm" data-marest="${esc(r.id)}|${esc(m.id)}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
+   ${controlados.length?`<div class="card"><h2>Estoque dos remédios</h2><p class="sub" style="margin:0 0 6px">Cada residente tem o seu. Cada dose registrada como “Administrado” desconta do saldo.</p>${controlados.map(({r,m})=>{const n=medEstNivel(m);return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}${m.controlado?` <span class="pill s-atestado">controlado</span>`:""}</div><div class="sub">${esc(medEstTxt(m))}</div></div>${n?xPill(n,n===3?"acabou":n===2?"acabando":"comprar logo"):""}${medEstPode()?`<button class="b sec sm" data-marent="${esc(r.id)}">Entrada</button> <button class="b sec sm" data-marest="${esc(r.id)}|${esc(m.id)}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
 }
 function marRegistra(slotId,acao){
   const s=marSlots(MAR.data).find(x=>x.id===slotId);if(!s)return;
@@ -74,6 +74,7 @@ function bindMar(){
   const r=$("marres");if(r)r.onchange=()=>{MAR.res=r.value;re()};
   const p=$("marpor");if(p)p.onchange=()=>{MAR.por=p.value};
   document.querySelectorAll("[data-mar]").forEach(b=>b.onclick=()=>{const[id,ac]=b.dataset.mar.split("|");marRegistra(id,ac)});
+  document.querySelectorAll("[data-marent]").forEach(b=>b.onclick=()=>medEntradaAbrir(b.dataset.marent,re));
   document.querySelectorAll("[data-marest]").forEach(b=>b.onclick=()=>{const[rid,mid]=b.dataset.marest.split("|");medEstoqueAbrir(rid,mid,re)});
 }
 /* o formulário de medicamento ganha “controlado” e estoque de doses */

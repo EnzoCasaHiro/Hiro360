@@ -20,6 +20,8 @@ function ccBind(r){
   const aj=$("ccajuda");if(aj)aj.onclick=rodAjuda;
   const mf=$("ccmf");if(mf)mf.onchange=()=>{CCM.filtro=mf.value;re(true)};
   const p0=$("ccpor");if(p0)p0.onchange=()=>{MAR.por=p0.value};
+  document.querySelectorAll("[data-ccent]").forEach(b=>b.onclick=()=>medEntradaAbrir(b.dataset.ccent,()=>re(true)));
+  document.querySelectorAll("[data-entdel]").forEach(b=>b.onclick=()=>medEntradaApagar(b.dataset.entdel,()=>re(true)));
   document.querySelectorAll("[data-ccest]").forEach(b=>b.onclick=()=>{const[rid,mid]=b.dataset.ccest.split("|");medEstoqueAbrir(rid,mid,()=>re(true))});
   document.querySelectorAll("[data-ccm]").forEach(b=>b.onclick=()=>{const[id,ac]=b.dataset.ccm.split("|");marRegistra(id,ac)});
   const lk=$("cclock");if(lk)lk.onclick=bloquear;

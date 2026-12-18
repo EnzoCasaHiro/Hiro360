@@ -3,7 +3,7 @@
    telas com abas, cadastros genéricos (xcrud), pendências, busca global, backup e atalhos. */
 const XCOLS={
   ferias:["gp"],bh:["gp"],movgp:["gp"],trein:["gp"],epi:["gp"],benef:["gp"],
-  medreg:["cuid"],ocor2:["cuid"],cardapio:["cuid"],ativ:["cuid"],visita:["cuid"],aval:["cuid"],agres:["cuid"],comun:["cuid"],plantao:["cuid"],
+  medreg:["cuid"],ocor2:["cuid"],cardapio:["cuid"],ativ:["cuid"],visita:["cuid"],aval:["cuid"],agres:["cuid"],comun:["cuid"],plantao:["cuid"],entmed:["res","pres"],
   espera:["admres"],cres:["admres"],
   manut:["infra"],ativos:["infra"],chk:["infra"],chkreg:["infra"],ouv:["infra"],assin:["infra","gp","admres","docs"],
   orc:["fin2"],extrato:["fin2"],pessoas:["gp","fin","prest","res","admres"],
@@ -14,7 +14,7 @@ Object.keys(XCOLS).forEach(c=>{S[c]=S[c]||{}});
 const xs=c=>Object.values(S[c]||{});
 const NOME_COL={integrantes:"Integrantes",docs:"Documentos",ocorr:"Ocorrências do ponto",marcacoes:"Ponto",acessos:"Acessos",perfis:"Perfis",nfarq:"Notas fiscais (arquivos)",
   ferias:"Férias",bh:"Banco de horas",movgp:"Admissão e desligamento",trein:"Treinamentos",epi:"EPI e uniformes",benef:"Benefícios",medreg:"Medicação administrada",ocor2:"Ocorrências dos residentes",
-  cardapio:"Cardápio",ativ:"Atividades",visita:"Visitas",aval:"Avaliações",agres:"Agenda do residente",comun:"Comunicados à família",plantao:"Passagem de plantão",espera:"Lista de espera",cres:"Contratos de residência",
+  cardapio:"Cardápio",ativ:"Atividades",visita:"Visitas",aval:"Avaliações",agres:"Agenda do residente",comun:"Comunicados à família",plantao:"Passagem de plantão",entmed:"Entrada de remédios",espera:"Lista de espera",cres:"Contratos de residência",
   manut:"Manutenções",ativos:"Patrimônio",chk:"Modelos de checklist",chkreg:"Checklists feitos",ouv:"Ouvidoria",assin:"Assinaturas",orc:"Orçamento",extrato:"Extrato bancário",pessoas:"Pessoas e empresas"};
 const NOME_CFG=[[/^fin_/,"Financeiro"],[/^evo_/,"Evolução do prontuário"],[/^tar_/,"Tarefas"],[/^esc_|^escala/,"Escalas"],[/^(estoque|mov_)/,"Estoque"],[/^residentes$/,"Residentes"],[/^(prestadores|contratos)$/,"Prestadores"],
   [/^nf(_p\d+)?$/,"Notas fiscais"],[/^docs_val$/,"Documentos com validade"],[/^geral$/,"Configurações"],[/^contab$/,"Contabilidade"],[/^recorrencias$/,"Recorrentes"],[/^fech_/,"Fechamento do ponto"]];

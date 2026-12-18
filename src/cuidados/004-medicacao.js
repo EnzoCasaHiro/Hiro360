@@ -5,7 +5,7 @@ function ccMed(r){
   const h=hojeIso();MAR.data=h;
   const s=marSlots(h).filter(x=>x.r.id===r.id),ed=podeEd("cuid");
   return `<div class="card"><h3 style="margin-top:0">Medicação de hoje</h3>${ccQuemAdm(ed)}
-   ${s.length?s.map(x=>ccDoseLinha(x,h,ed,false)).join(""):`<div class="empty">Nenhum medicamento prescrito para hoje.</div>`}</div>${ccEstoque(r)}`;
+   ${s.length?s.map(x=>ccDoseLinha(x,h,ed,false)).join(""):`<div class="empty">Nenhum medicamento prescrito para hoje.</div>`}</div>${ccEstoque(r)}${entHtml(r.id,"data-ccent")}`;
 }
 /* estoque dos remédios deste residente: saldo, uso por dia e quando acaba */
 function ccEstoque(r){

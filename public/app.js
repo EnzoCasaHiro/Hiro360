@@ -1291,7 +1291,7 @@ function pgTurnos(){
   <div class="card"><h2>Turnos da casa</h2>
    <p class="sub" style="margin:0 0 10px">Escreva os períodos como 08:00-12:00, 13:30-17:30. Se algum dia da semana tiver horário diferente — sexta mais curta, sábado só de manhã — abra "Personalizar por dia" e ajuste só aquele dia; o resto segue o padrão.</p>
    <div id="tl">${shifts.map((t,i)=>turnoRow(t,i)).join("")}</div>
-   <div class="row" style="margin-top:6px"><button class="b sec" id="tadd" style="flex:none">${ic("plus")} Novo turno</button><button class="b" id="tsave" style="flex:none">Salvar turnos</button></div></div>
+   <div class="row" style="margin-top:6px"><button class="b" id="mtnovo" style="flex:none">${ic("plus")} Montar turno (5x2, 6x1, 12x36)</button><button class="b sec" id="tadd" style="flex:none">${ic("plus")} Novo turno à mão</button><button class="b" id="tsave" style="flex:none">Salvar turnos</button></div></div>
   ${pgFeriados()}
   ${pgEscalaCalendario()}
   ${pgAlertasEscala()}
@@ -1303,7 +1303,7 @@ function pgTurnos(){
     <td><select data-e="turno"><option value="">Folga / sem escala</option>${turnosList().map(t=>`<option value="${t.no}" ${String(i.turno)===String(t.no)?"selected":""}>${t.no} · ${esc(t.nome||t.texto)}</option>`).join("")}</select></td>
     <td><div class="escalabox">
      <select data-e="modo" style="max-width:220px;margin-bottom:8px"><option value="semana" ${(i.escalaModo||"semana")==="semana"?"selected":""}>Dias fixos da semana</option><option value="ciclo" ${i.escalaModo==="ciclo"?"selected":""}>Ciclo (ex.: 12x36, 6x1…)</option><option value="par" ${i.escalaModo==="par"?"selected":""}>Dias pares do mês</option><option value="impar" ${i.escalaModo==="impar"?"selected":""}>Dias ímpares do mês</option></select>
-     ${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${(()=>{const a=escalaAcimaLimite(i,hojeIso());return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px;color:var(--bad,#B3261E)"><b>Acima do limite semanal:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
+     <button type="button" class="b sec sm" data-mtig="${esc(i.id)}" style="margin-bottom:8px">Montar escala (entrada, intervalo e folgas)</button>${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${(()=>{const a=escalaAcimaLimite(i,hojeIso());return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px;color:var(--bad,#B3261E)"><b>Acima do limite semanal:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
    </tbody></table></div>`:`<div class="empty">Nenhum integrante cadastrado. Carregue o arquivo do relógio na aba Ponto ou cadastre no Prontuário.</div>`}</div>`;
 }
 function turnoRow(t,i){
@@ -1498,6 +1498,8 @@ function bindTurnos(){
   $("tl").querySelectorAll("[data-dayval]").forEach(inp=>inp.onchange=()=>{
     const i=+inp.closest("[data-i]").dataset.i,w=+inp.dataset.dayval,t=D[i];t.dias=t.dias||{};t.dias[w]=inp.value;go("turnos",true);
   });
+  {const mn=$("mtnovo");if(mn)mn.onclick=()=>mtAbrir()}
+  document.querySelectorAll("[data-mtig]").forEach(b=>b.onclick=()=>mtAbrir(b.dataset.mtig));
   $("tadd").onclick=()=>{D.push({no:Math.max(0,...D.map(t=>+t.no||0))+1,nome:"",texto:"08:00-17:00",dias:{}});go("turnos",true)};
   $("tsave").onclick=()=>{
     const nos=D.map(t=>+t.no);
@@ -1563,6 +1565,97 @@ function bindTurnos(){
   });
 }
 
+/* ================= MONTAR TURNO (assistente para 5x2, 6x1 e 12x36) =================
+   Escolhe o tipo, a hora de entrada, o intervalo e as folgas; as horas por dia e por semana aparecem enquanto se digita,
+   com o limite semanal (escalaLimiteMin: 42h desde 16/12/2026) e os avisos da CLT (intervalo do art. 71, jornada acima de 10h).
+   Em "Turnos da casa" cria o turno; na linha do integrante cria (ou reaproveita) o turno e já aplica a escala nele. */
+/* >>> conta */
+const MT_TIPOS={"5x2":{trab:5,folgas:[5,6]},"6x1":{trab:6,folgas:[6]},"12x36":{}};
+const mtMin=hm=>{const m=/^(\d{1,2}):(\d{2})$/.exec(hm||"");return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:null};
+const mtHM=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
+const mtH=m=>{const h=Math.floor(m/60),r=m%60;return h+"h"+(r?String(r).padStart(2,"0"):"")};
+// o: {tipo, metaMin (5x2/6x1), entrada "08:00", intervalo (min), intIni "12:00" ou "" (4h depois da entrada), folgas [0=seg…6=dom], iso (data do limite)}
+function mtCalc(o){
+  const erros=[],avisos=[],T=MT_TIPOS[o.tipo];if(!T)return{ok:false,erros:["Escolha o tipo de escala."],avisos};
+  const e=mtMin(o.entrada),iv=Math.max(0,Math.round(+o.intervalo||0)),d1236=o.tipo==="12x36";
+  if(e==null)erros.push("Informe a hora de entrada (ex.: 08:00).");
+  if(iv>240)erros.push("Intervalo muito longo: até 4h.");
+  let dias=[0,1,2,3,4,5,6],minDia=0;
+  if(d1236)minDia=720-iv; // plantão de 12h, com o intervalo dentro dele
+  else{
+    const folgas=[...new Set((o.folgas||[]).map(Number))].filter(w=>w>=0&&w<=6),nf=7-T.trab;
+    if(folgas.length!==nf)erros.push(`Na ${o.tipo} são ${nf} dia(s) de folga por semana: marque ${nf}.`);
+    dias=dias.filter(w=>!folgas.includes(w));
+    const meta=Math.round(+o.metaMin||0);if(!(meta>0)||meta>60*60)erros.push("Informe as horas semanais.");
+    minDia=dias.length?Math.round(meta/dias.length):0;
+  }
+  if(erros.length)return{ok:false,erros,avisos};
+  const span=d1236?720:minDia+iv;
+  let p=e+240;if(o.intIni){const x=mtMin(o.intIni);if(x==null)return{ok:false,erros:["Confira a hora em que começa o intervalo."],avisos};p=x<e?x+1440:x}
+  if(iv&&!(p>e&&p+iv<e+span))return{ok:false,erros:["O intervalo precisa começar depois da entrada e terminar antes da saída."],avisos};
+  const texto=iv?`${mtHM(e)}-${mtHM(p)}, ${mtHM(p+iv)}-${mtHM(e+span)}`:`${mtHM(e)}-${mtHM(e+span)}`;
+  const diasSemana=d1236?3.5:dias.length,minSemana=Math.round(minDia*diasSemana),limite=escalaLimiteMin(o.iso),acima=minSemana>limite;
+  if(minDia>360&&iv<60)avisos.push("Mais de 6h por dia: o intervalo mínimo é de 1h (CLT, art. 71)."+(d1236?" Na 12x36 sem intervalo, ele precisa estar no acordo e ser pago.":""));
+  else if(minDia>240&&minDia<=360&&iv<15)avisos.push("Entre 4h e 6h por dia: o intervalo mínimo é de 15 min (CLT, art. 71).");
+  if(iv>120)avisos.push("Intervalo acima de 2h só com acordo escrito (CLT, art. 71).");
+  if(!d1236&&minDia>600)avisos.push("Mais de 10h por dia: passa do limite da CLT (8h + 2h extras).");
+  return{ok:!acima,erros:acima?[`São ${mtH(minSemana)} por semana e o máximo é ${mtH(limite)}${limite<44*60?" desde 16/12/2026":""}. Diminua as horas.`]:[],avisos,
+    acima,limite,texto,dias,minDia,minSemana,diasSemana,saida:mtHM(e+span),intIni:iv?mtHM(p):""};
+}
+/* <<< conta */
+// abre o assistente; igId: aplica a escala nesse integrante (senão só cria o turno em "Turnos da casa")
+function mtAbrir(igId){
+  const ig=igId?S.integrantes[igId]:null;if(igId&&!ig)return toast("Integrante não encontrado.",true);
+  const lim=escalaLimiteMin(hojeIso()),WDN=["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
+  const ov=openModal(`<h3>Montar ${ig?"escala — "+esc(nomeInteg(ig)):"turno"}</h3><p class="sub">Escolha o tipo e preencha a entrada, o intervalo e as folgas. A conta aparece embaixo enquanto você digita.</p>
+   <label>Tipo de escala</label><div class="row" id="mttipo">${Object.keys(MT_TIPOS).map(t=>`<button type="button" class="b sec" data-mt="${t}" style="flex:none">${t}</button>`).join("")}</div>
+   <div class="row"><div id="mtmw"><label>Horas por semana</label><input type="number" min="1" max="60" step="0.5" id="mtmeta" value="${lim/60}"></div>
+    <div><label>Entrada</label><input type="time" id="mtent" value="08:00"></div>
+    <div><label>Intervalo (minutos)</label><input type="number" min="0" max="240" step="5" id="mtint" value="60"></div>
+    <div><label>Intervalo começa às</label><input type="time" id="mtini" value=""><div class="sub">Vazio: 4h depois da entrada.</div></div></div>
+   <div id="mtfw"><label>Dias de folga</label><div class="daypicker" id="mtfol">${WDN.map((d,k)=>`<button type="button" class="daypill" data-fol="${k}">${d}</button>`).join("")}</div></div>
+   ${ig?`<div id="mtcw" style="display:none"><label>Uma data em que a pessoa trabalhou (plantão)</label><input type="date" id="mtcini" value="${esc(ig.cicloInicio||"")}"></div>`:""}
+   <div class="row"><div style="flex:2"><label>Nome do turno</label><input id="mtnome" maxlength="60"></div></div>
+   <div class="callout" id="mtres" style="margin-top:10px"></div>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b sec" id="mtcx">Cancelar</button><button class="b" id="mtok">${ig?"Aplicar a "+esc(nomeInteg(ig).split(" ")[0]):"Criar turno"}</button></div>`);
+  const g=s=>ov.querySelector(s);let tipo="5x2",folgas=[5,6],nomeAuto=true;
+  const ler=()=>({tipo,metaMin:Math.round(+g("#mtmeta").value*60),entrada:g("#mtent").value,intervalo:+g("#mtint").value||0,intIni:g("#mtini").value,folgas,iso:hojeIso()});
+  const pinta=()=>{
+    ov.querySelectorAll("[data-mt]").forEach(b=>b.className="b"+(b.dataset.mt===tipo?"":" sec"));
+    ov.querySelectorAll("[data-fol]").forEach(b=>b.classList.toggle("on",folgas.includes(+b.dataset.fol)));
+    g("#mtmw").style.display=g("#mtfw").style.display=tipo==="12x36"?"none":"";const cw=g("#mtcw");if(cw)cw.style.display=tipo==="12x36"?"":"none";
+    const r=mtCalc(ler());
+    if(nomeAuto)g("#mtnome").value=r.texto?`${tipo}${tipo==="12x36"?"":" "+String(Math.round(r.minSemana/6)/10).replace(".",",")+"h"} · ${r.texto.slice(0,5)}`:"";
+    const box=g("#mtres");box.className="callout "+(r.ok?"":"sand");
+    box.innerHTML=!r.texto?`<b>${esc(r.erros.join(" "))}</b>`:
+      `<div><b>Horário:</b> ${esc(r.texto)} · sai às ${esc(r.saida)}</div>
+       <div><b>Dias trabalhados:</b> ${tipo==="12x36"?"dia sim, dia não (3,5 por semana em média)":esc(r.dias.map(w=>WDN[w]).join(", "))+" ("+r.diasSemana+" por semana)"}</div>
+       <div><b>Horas por dia:</b> ${esc(mtH(r.minDia))} trabalhadas${+g("#mtint").value?" + "+esc(mtH(+g("#mtint").value||0))+" de intervalo":""}</div>
+       <div><b>Horas por semana:</b> ${esc(mtH(r.minSemana))}${tipo==="12x36"?" em média":""} · limite ${esc(mtH(r.limite))} · <b style="color:${r.acima?"var(--bad,#B3261E)":"var(--ok,#2E7D32)"}">${r.acima?"ACIMA DO LIMITE":"dentro do limite"}</b></div>
+       ${r.erros.length?`<div style="color:var(--bad,#B3261E);margin-top:6px">${esc(r.erros.join(" "))}</div>`:""}${r.avisos.map(a=>`<div style="margin-top:6px">⚠ ${esc(a)}</div>`).join("")}`;
+    g("#mtok").disabled=!r.ok;
+  };
+  ov.querySelectorAll("[data-mt]").forEach(b=>b.onclick=()=>{tipo=b.dataset.mt;folgas=(MT_TIPOS[tipo].folgas||[]).slice();pinta()});
+  ov.querySelectorAll("[data-fol]").forEach(b=>b.onclick=()=>{const k=+b.dataset.fol;folgas=folgas.includes(k)?folgas.filter(x=>x!==k):[...folgas,k];pinta()});
+  ov.querySelectorAll("input").forEach(i=>i.addEventListener("input",()=>{if(i.id==="mtnome")nomeAuto=false;else pinta()}));
+  g("#mtcx").onclick=()=>ov.remove();
+  g("#mtok").onclick=()=>{
+    const r=mtCalc(ler());if(!r.ok)return toast(r.erros.join(" ")||"Confira os campos.",true);
+    let lista=turnosList().map(t=>({...t,dias:{...(t.dias||{})}})),t=lista.find(x=>x.texto===r.texto&&!Object.keys(x.dias||{}).length);
+    if(!t){t={no:Math.max(0,...lista.map(x=>+x.no||0))+1,nome:g("#mtnome").value.trim().slice(0,60),texto:r.texto,dias:{}};lista.push(t)}
+    if(ig){
+      const o={...strip(ig),turno:String(t.no)};
+      if(tipo==="12x36"){const ci=g("#mtcini").value;if(!/^\d{4}-\d{2}-\d{2}$/.test(ci))return toast("Informe uma data em que a pessoa trabalhou no plantão.",true);Object.assign(o,{escalaModo:"ciclo",cicloTrab:1,cicloFolga:1,cicloInicio:ci})}
+      else Object.assign(o,{escalaModo:"semana",dias:r.dias.slice()});
+      const er=escalaAcimaLimite(o,hojeIso(),lista);if(er)return toast(er,true);
+      if(lista.length!==turnosList().length)saveCfg({turnos:lista});
+      put("integrantes",ig.id,o);toast(`Escala de ${nomeInteg(ig)} aplicada: turno ${t.no} (${r.texto}).`);
+    }else if(lista.length===turnosList().length)return toast(`Esse horário já existe: turno ${t.no}.`,true);
+    else{saveCfg({turnos:lista});toast(`Turno ${t.no} criado.`)}
+    TURN_DRAFT=null;BHCACHE.clear();if(POINT.result)calcular(false);ov.remove();setTimeout(()=>go("turnos",true),50);
+  };
+  pinta();
+}
 /* ================= PRONTUÁRIO ================= */
 const PR={sel:null,tab:"dados",q:"",batch:new Set(),docSel:new Set()};
 const docsOf=id=>Object.values(S.docs).filter(d=>d.uid===id&&!d.pendente).sort((a,b)=>CATS.indexOf(a.cat)-CATS.indexOf(b.cat)||a.nome.localeCompare(b.nome));
@@ -6131,7 +6224,7 @@ REPORTS.push(
    telas com abas, cadastros genéricos (xcrud), pendências, busca global, backup e atalhos. */
 const XCOLS={
   ferias:["gp"],bh:["gp"],movgp:["gp"],trein:["gp"],epi:["gp"],benef:["gp"],
-  medreg:["cuid"],ocor2:["cuid"],cardapio:["cuid"],ativ:["cuid"],visita:["cuid"],aval:["cuid"],agres:["cuid"],comun:["cuid"],plantao:["cuid"],
+  medreg:["cuid"],ocor2:["cuid"],cardapio:["cuid"],ativ:["cuid"],visita:["cuid"],aval:["cuid"],agres:["cuid"],comun:["cuid"],plantao:["cuid"],entmed:["res","pres"],
   espera:["admres"],cres:["admres"],
   manut:["infra"],ativos:["infra"],chk:["infra"],chkreg:["infra"],ouv:["infra"],assin:["infra","gp","admres","docs"],
   orc:["fin2"],extrato:["fin2"],pessoas:["gp","fin","prest","res","admres"],
@@ -6142,7 +6235,7 @@ Object.keys(XCOLS).forEach(c=>{S[c]=S[c]||{}});
 const xs=c=>Object.values(S[c]||{});
 const NOME_COL={integrantes:"Integrantes",docs:"Documentos",ocorr:"Ocorrências do ponto",marcacoes:"Ponto",acessos:"Acessos",perfis:"Perfis",nfarq:"Notas fiscais (arquivos)",
   ferias:"Férias",bh:"Banco de horas",movgp:"Admissão e desligamento",trein:"Treinamentos",epi:"EPI e uniformes",benef:"Benefícios",medreg:"Medicação administrada",ocor2:"Ocorrências dos residentes",
-  cardapio:"Cardápio",ativ:"Atividades",visita:"Visitas",aval:"Avaliações",agres:"Agenda do residente",comun:"Comunicados à família",plantao:"Passagem de plantão",espera:"Lista de espera",cres:"Contratos de residência",
+  cardapio:"Cardápio",ativ:"Atividades",visita:"Visitas",aval:"Avaliações",agres:"Agenda do residente",comun:"Comunicados à família",plantao:"Passagem de plantão",entmed:"Entrada de remédios",espera:"Lista de espera",cres:"Contratos de residência",
   manut:"Manutenções",ativos:"Patrimônio",chk:"Modelos de checklist",chkreg:"Checklists feitos",ouv:"Ouvidoria",assin:"Assinaturas",orc:"Orçamento",extrato:"Extrato bancário",pessoas:"Pessoas e empresas"};
 const NOME_CFG=[[/^fin_/,"Financeiro"],[/^evo_/,"Evolução do prontuário"],[/^tar_/,"Tarefas"],[/^esc_|^escala/,"Escalas"],[/^(estoque|mov_)/,"Estoque"],[/^residentes$/,"Residentes"],[/^(prestadores|contratos)$/,"Prestadores"],
   [/^nf(_p\d+)?$/,"Notas fiscais"],[/^docs_val$/,"Documentos com validade"],[/^geral$/,"Configurações"],[/^contab$/,"Contabilidade"],[/^recorrencias$/,"Recorrentes"],[/^fech_/,"Fechamento do ponto"]];
@@ -7316,7 +7409,7 @@ function marHtml(){
       <td>${g?xPill(MAR_ST[g.status][1],MAR_ST[g.status][0])+`<div class="sub">${esc(xNomeInteg(g.por)||"")}${g.conf?" · conf. "+esc(xNomeInteg(g.conf)):""}${g.obs?" · "+esc(g.obs):""}</div>`:atras?xPill(3,"atrasada"):xPill(1,"a administrar")}</td>
       <td style="white-space:nowrap">${pode?(g?`<button class="b sec sm" data-mar="${s.id}|desfaz">Desfazer</button>`:`<button class="b sm" data-mar="${s.id}|dado">Administrado</button> <button class="b sec sm" data-mar="${s.id}|recusado">Recusou</button> <button class="b sec sm" data-mar="${s.id}|indisponivel">Faltou</button>`):""}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty" style="margin-top:12px">Nenhum medicamento com horário para este dia. Cadastre os medicamentos no Prontuário, aba “Medicamentos em uso”. Aceito horários como “8h e 20h”, “08:00, 14:00” ou “8/8h”.</div>`}
    <p class="sub" style="margin:10px 0 0">Registro interno de apoio à rotina. A prescrição válida é a assinada pelo médico. Horários do tipo “6/6h” são interpretados automaticamente (06h, 12h, 18h e 00h); confira.</p></div>
-   ${controlados.length?`<div class="card"><h2>Estoque dos remédios</h2><p class="sub" style="margin:0 0 6px">Cada residente tem o seu. Cada dose registrada como “Administrado” desconta do saldo.</p>${controlados.map(({r,m})=>{const n=medEstNivel(m);return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}${m.controlado?` <span class="pill s-atestado">controlado</span>`:""}</div><div class="sub">${esc(medEstTxt(m))}</div></div>${n?xPill(n,n===3?"acabou":n===2?"acabando":"comprar logo"):""}${medEstPode()?`<button class="b sec sm" data-marest="${esc(r.id)}|${esc(m.id)}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
+   ${controlados.length?`<div class="card"><h2>Estoque dos remédios</h2><p class="sub" style="margin:0 0 6px">Cada residente tem o seu. Cada dose registrada como “Administrado” desconta do saldo.</p>${controlados.map(({r,m})=>{const n=medEstNivel(m);return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}${m.controlado?` <span class="pill s-atestado">controlado</span>`:""}</div><div class="sub">${esc(medEstTxt(m))}</div></div>${n?xPill(n,n===3?"acabou":n===2?"acabando":"comprar logo"):""}${medEstPode()?`<button class="b sec sm" data-marent="${esc(r.id)}">Entrada</button> <button class="b sec sm" data-marest="${esc(r.id)}|${esc(m.id)}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
 }
 function marRegistra(slotId,acao){
   const s=marSlots(MAR.data).find(x=>x.id===slotId);if(!s)return;
@@ -7348,6 +7441,7 @@ function bindMar(){
   const r=$("marres");if(r)r.onchange=()=>{MAR.res=r.value;re()};
   const p=$("marpor");if(p)p.onchange=()=>{MAR.por=p.value};
   document.querySelectorAll("[data-mar]").forEach(b=>b.onclick=()=>{const[id,ac]=b.dataset.mar.split("|");marRegistra(id,ac)});
+  document.querySelectorAll("[data-marent]").forEach(b=>b.onclick=()=>medEntradaAbrir(b.dataset.marent,re));
   document.querySelectorAll("[data-marest]").forEach(b=>b.onclick=()=>{const[rid,mid]=b.dataset.marest.split("|");medEstoqueAbrir(rid,mid,re)});
 }
 /* o formulário de medicamento ganha “controlado” e estoque de doses */
@@ -7673,6 +7767,71 @@ function medEstoqueAbrir(rid,mid,depois){
     resSave(resAll().map(x=>x.id===rid?{...x,meds:(x.meds||[]).map(y=>y.id===mid?{...y,...v}:y)}:x));
     ov.remove();toast("Estoque salvo.");if(depois)depois();
   };
+}
+/* ---------- entrada de remédios e itens do residente (coleção entmed; quem edita a prescrição) ----------
+   {rid,medId,data,item,qtd,un,marca,nota,forn,aquis,valor,obs,por,em}. Remédio da prescrição: a quantidade soma no saldo dele.
+   "Comprado pela casa" fica separado para cobrar da família. O servidor confere o formato (lib/permissoes.js, entradaLimpa). */
+const ENT_AQUIS={familia:"Trazido pela família",casa:"Comprado pela casa (cobrar da família)",doacao:"Doação",outro:"Outro"};
+const entDe=rid=>xs("entmed").filter(e=>e.rid===rid).sort((a,b)=>(b.data||"").localeCompare(a.data||"")||(b.em||"").localeCompare(a.em||""));
+// total comprado pela casa no mês (AAAA-MM), para cobrar da família
+const entCobrar=(rid,ym)=>entDe(rid).filter(e=>e.aquis==="casa"&&(e.data||"").slice(0,7)===ym).reduce((s,e)=>s+(+e.valor||0),0);
+// soma (ou tira, com sinal -1) a quantidade no saldo do remédio; estoque não informado começa do zero
+function entNoSaldo(rid,medId,qtd,sinal,estUn){
+  resSave(resAll().map(x=>x.id!==rid?x:{...x,meds:(x.meds||[]).map(m=>{if(m.id!==medId)return m;
+    const base=m.estoque===""||m.estoque==null||isNaN(+m.estoque)?0:+m.estoque,o={...m,estoque:medArred(Math.max(0,base+sinal*qtd))};if(estUn&&!medEst(m))o.estUn=estUn;return o})}));
+}
+function medEntradaAbrir(rid,depois){
+  const r=resAll().find(x=>x.id===rid);if(!r)return;
+  if(!medEstPode())return toast("Seu perfil não registra entrada de remédios. Peça à enfermagem.",true);
+  const M=(r.meds||[]).filter(m=>!m.fim||m.fim>=hojeIso());
+  const ov=openModal(`<h3>Entrada de remédio ou item — ${esc(resNome(r))}</h3><p class="sub">O que chegou para este residente. Remédio da prescrição: a quantidade soma no estoque dele.</p>
+   <div class="row"><div style="flex:2"><label>Item *</label><select id="enm">${M.map(m=>`<option value="${esc(m.id)}">${esc(m.nome||"")}${m.dose?" "+esc(m.dose):""}</option>`).join("")}<option value="">Outro item (fralda, pomada, suplemento…)</option></select></div>
+    <div id="enow" style="flex:2"><label>Nome do item *</label><input id="eno" maxlength="200"></div></div>
+   <div class="row"><div><label>Data da entrada *</label><input type="date" id="end" value="${hojeIso()}" max="${hojeIso()}"></div><div><label>Quantidade *</label><input type="number" min="0" step="any" id="enq"></div>
+    <div><label>Unidade</label><select id="enu"><option value="un">unidades</option><option value="mL">mL</option></select><input id="enu2" maxlength="20" placeholder="ex.: pacote, caixa" style="display:none"></div></div>
+   <div class="row"><div style="flex:2"><label>Como chegou *</label><select id="ena">${Object.entries(ENT_AQUIS).map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select></div><div><label>Valor total (R$)</label><input type="number" min="0" step="0.01" id="env"></div></div>
+   <div class="row"><div><label>Marca</label><input id="enma" maxlength="200"></div><div><label>Nº da nota</label><input id="enn" maxlength="60"></div><div><label>Fornecedor</label><input id="enf" maxlength="200" placeholder="farmácia, família…"></div></div>
+   <label>Descrição / observação</label><textarea id="eno2" rows="2" maxlength="1000"></textarea>
+   <div class="callout sand" id="enprev" style="margin-top:8px"></div><div class="err" id="enerr"></div>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b sec" id="encx">Cancelar</button><button class="b" id="enok">Salvar entrada</button></div>`);
+  const g=s=>ov.querySelector(s),med=()=>M.find(m=>m.id===g("#enm").value);
+  const prev=()=>{const m=med(),e=m&&medEst(m);g("#enow").style.display=m?"none":"";g("#enu").style.display=m?"":"none";g("#enu2").style.display=m?"none":"";
+    if(e){g("#enu").value=m.estUn==="mL"?"mL":"un";g("#enu").disabled=true}else g("#enu").disabled=false;
+    g("#env").closest("div").style.opacity=g("#ena").value==="casa"?"1":".6";
+    const q=+g("#enq").value;g("#enprev").textContent=!m?"Item fora da prescrição: fica registrado, sem estoque.":!(q>0)?"Estoque atual: "+medEstTxt(m)+".":"Depois da entrada: "+medEstTxt({...m,estoque:medArred((e?e.saldo:0)+q),estUn:g("#enu").value})+"."};
+  ov.querySelectorAll("input,select").forEach(i=>i.addEventListener("input",prev));prev();
+  g("#encx").onclick=()=>ov.remove();
+  g("#enok").onclick=()=>{
+    const er=t=>g("#enerr").textContent=t,m=med(),q=+g("#enq").value,d=g("#end").value,v=g("#env").value===""?0:+g("#env").value,aq=g("#ena").value;
+    const item=m?(m.nome||"")+(m.dose?" "+m.dose:""):g("#eno").value.trim(),un=m?g("#enu").value:(g("#enu2").value.trim()||"un");
+    if(!item)return er("Informe o nome do item.");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>hojeIso())return er("Confira a data da entrada (não pode ser depois de hoje).");
+    if(!(q>0)||q>100000)return er("Informe a quantidade que chegou.");
+    if(!/^[\wÀ-ÿ .]{1,20}$/.test(un))return er("Unidade: use só letras e números (ex.: pacote).");
+    if(!(v>=0)||v>1000000)return er("Confira o valor.");
+    if(aq==="casa"&&!(v>0))return er("Comprado pela casa: informe o valor, para cobrar da família.");
+    const id="en"+Date.now().toString(36)+uid8();
+    put("entmed",id,{rid,medId:m?m.id:"",data:d,item,qtd:medArred(q),un,marca:g("#enma").value.trim(),nota:g("#enn").value.trim(),forn:g("#enf").value.trim(),aquis:aq,valor:medArred(v),obs:g("#eno2").value.trim(),por:(typeof f4Quem==="function"&&f4Quem())||"",em:new Date().toISOString()});
+    if(m)entNoSaldo(rid,m.id,q,1,un);
+    ov.remove();toast(m?"Entrada salva e somada ao estoque.":"Entrada salva.");if(depois)depois();
+  };
+}
+// apaga uma entrada lançada errada; a quantidade sai do estoque do remédio
+async function medEntradaApagar(id,depois){
+  const e=(S.entmed||{})[id];if(!e)return;
+  if(!medEstPode())return toast("Seu perfil não apaga entradas. Peça à enfermagem.",true);
+  if(!await askConfirm(`Apagar a entrada de ${medNum(e.qtd)} ${e.un} de ${e.item}?${e.medId?" A quantidade sai do estoque do remédio.":""}`,"Apagar"))return;
+  del("entmed",id);if(e.medId)entNoSaldo(e.rid,e.medId,+e.qtd||0,-1);
+  toast("Entrada apagada.");if(depois)depois();
+}
+// últimas entradas do residente e o que a casa comprou no mês (para cobrar da família)
+function entHtml(rid,attr){
+  const L=entDe(rid),ym=hojeIso().slice(0,7),tot=entCobrar(rid,ym),pode=medEstPode();
+  return `<div class="card"><div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><h3 style="margin:0">Entradas de remédios e itens</h3>${pode?`<button class="b sm" ${attr}="${esc(rid)}">Registrar entrada</button>`:""}</div>
+   <p class="sub">Comprado pela casa neste mês (cobrar da família): <b>${esc(fmtBRL(tot))}</b></p>
+   ${L.length?L.slice(0,15).map(e=>`<div class="doc"><div class="grow"><div class="nm">${esc(brDate(e.data))} · ${esc(e.item)} — ${esc(medNum(e.qtd))} ${esc(e.un==="un"?"unidade(s)":e.un)}</div>
+    <div class="sub">${esc(ENT_AQUIS[e.aquis]||"Outro")}${e.valor?" · "+esc(fmtBRL(e.valor)):""}${e.marca?" · "+esc(e.marca):""}${e.nota?" · nota "+esc(e.nota):""}${e.forn?" · "+esc(e.forn):""}${e.por?" · por "+esc(e.por):""}${e.obs?" · "+esc(e.obs):""}</div></div>
+    ${pode?`<button class="b sec sm" data-entdel="${esc(e.id)}" title="Apagar entrada lançada errada">Apagar</button>`:""}</div>`).join("")+(L.length>15?`<p class="sub">Mostrando as 15 mais recentes de ${L.length}.</p>`:""):`<div class="empty">Nenhuma entrada registrada.</div>`}</div>`;
 }
 /* ================= ADMISSÕES E CONTRATOS DE RESIDÊNCIA ================= */
 const capacidadeCasa=()=>+((xcfg("ind")||{}).capacidade)||0;

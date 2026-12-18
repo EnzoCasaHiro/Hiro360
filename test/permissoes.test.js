@@ -229,3 +229,27 @@ test('passagem de plantão: o servidor confere o formato do recado e preenche au
   assert.equal(perm.preserva(c, 'plantao/p8', { turno: '../x', texto: 5 }, null).turno, '');
   assert.equal(perm.preserva(c, 'plantao/p8', { turno: '../x', texto: 5 }, null).texto, '');
 });
+
+test('entrada de remédios (entmed): enfermagem registra; cuidador(a) e financeiro não gravam', async () => {
+  const c = await ctx({ 'acessos/u_ana': { perfil: 'cuidador', ativo: true } }, ana);
+  const enf = await ctx({ 'acessos/u_ana': { perfil: 'enf', ativo: true } }, ana);
+  const fin = await ctx({ 'acessos/u_ana': { perfil: 'fin', ativo: true } }, ana);
+  assert.equal(perm.podeGravar(enf, 'entmed/e1'), true);
+  assert.equal(perm.podeGravar(enf, 'entmed/e1', true), true, 'enfermagem apaga entrada lançada errada');
+  assert.equal(perm.podeGravar(c, 'entmed/e1'), false, 'cuidador(a) não lança entrada');
+  assert.equal(perm.podeGravar(fin, 'entmed/e1'), false);
+  assert.equal(perm.podeLer(fin, 'entmed/e1', {}), false, 'financeiro não lê (é dado de saúde)');
+});
+
+test('entrada de remédios: o servidor confere o formato e preenche autor e hora', async () => {
+  const enf = await perm.contexto(dbFalso({ 'acessos/u_ana': { perfil: 'enf', ativo: true } }), { ...ana, name: 'Ana Enfermeira' });
+  const r = perm.preserva(enf, 'entmed/e9', { rid: 'r1', medId: 'm1', data: '2026-12-18', item: 'Quetiapina 25 mg', qtd: '30', un: 'un', marca: 'x'.repeat(500),
+    nota: '123', forn: 'Farmácia Teste', aquis: 'casa', valor: '45.9', obs: 'ok', por: 'Outra', em: 5, lixo: 1 }, null);
+  assert.equal(r.rid, 'r1'); assert.equal(r.medId, 'm1'); assert.equal(r.data, '2026-12-18'); assert.equal(r.qtd, 30); assert.equal(r.valor, 45.9);
+  assert.equal(r.aquis, 'casa'); assert.equal(r.marca.length, 200); assert.equal(r.por, 'Ana Enfermeira'); assert.ok(!isNaN(Date.parse(r.em)));
+  assert.equal(r.lixo, undefined);
+  const ruim = perm.preserva(enf, 'entmed/e8', { rid: '../x', data: '18/12', qtd: -3, valor: 'abc', aquis: 'roubo', un: '<b>' }, null);
+  assert.equal(ruim.rid, ''); assert.equal(ruim.data, ''); assert.equal(perm.preserva(enf, 'entmed/e7', { data: '9999-99-99' }, null).data, '', 'data impossível fica vazia'); assert.equal(ruim.qtd, 0); assert.equal(ruim.valor, 0); assert.equal(ruim.aquis, 'outro');
+  const antigo = { ...r, por: 'Bia', em: '2026-12-18T10:00:00.000Z' };
+  assert.equal(perm.preserva(enf, 'entmed/e9', { ...r, por: 'X' }, antigo).por, 'Bia', 'autor e hora da entrada não mudam');
+});

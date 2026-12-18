@@ -261,6 +261,7 @@ async function criaApp(opts = {}) {
         }
         if (!adm) { const fm = await tocaMesFechado(dp, d, antigo); if (fm) return erro(res, 403, `O ponto de ${fm.slice(5)}/${fm.slice(0, 4)} está fechado. Peça à direção para reabrir o mês antes de alterar.`, 'mes_fechado'); }
         d = perm.preserva(C, dp, d, antigo);
+        if (dp.startsWith('entmed/') && (!d.rid || !d.data || !(d.qtd > 0))) return erro(res, 400, 'Entrada incompleta: informe o residente, a data e a quantidade.');
         const seq = await db.set(dp, d); if (/^(docs|nfarq)\//.test(dp)) idxArq = null;
         trilha(req, U, 'gravou', dp, antesTrilha(antigo)); return resp(res, 200, { seq });
       }

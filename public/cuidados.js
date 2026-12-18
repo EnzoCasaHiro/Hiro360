@@ -94,7 +94,7 @@ function ccMed(r){
   const h=hojeIso();MAR.data=h;
   const s=marSlots(h).filter(x=>x.r.id===r.id),ed=podeEd("cuid");
   return `<div class="card"><h3 style="margin-top:0">Medicação de hoje</h3>${ccQuemAdm(ed)}
-   ${s.length?s.map(x=>ccDoseLinha(x,h,ed,false)).join(""):`<div class="empty">Nenhum medicamento prescrito para hoje.</div>`}</div>${ccEstoque(r)}`;
+   ${s.length?s.map(x=>ccDoseLinha(x,h,ed,false)).join(""):`<div class="empty">Nenhum medicamento prescrito para hoje.</div>`}</div>${ccEstoque(r)}${entHtml(r.id,"data-ccent")}`;
 }
 /* estoque dos remédios deste residente: saldo, uso por dia e quando acaba */
 function ccEstoque(r){
@@ -270,6 +270,8 @@ function ccBind(r){
   const aj=$("ccajuda");if(aj)aj.onclick=rodAjuda;
   const mf=$("ccmf");if(mf)mf.onchange=()=>{CCM.filtro=mf.value;re(true)};
   const p0=$("ccpor");if(p0)p0.onchange=()=>{MAR.por=p0.value};
+  document.querySelectorAll("[data-ccent]").forEach(b=>b.onclick=()=>medEntradaAbrir(b.dataset.ccent,()=>re(true)));
+  document.querySelectorAll("[data-entdel]").forEach(b=>b.onclick=()=>medEntradaApagar(b.dataset.entdel,()=>re(true)));
   document.querySelectorAll("[data-ccest]").forEach(b=>b.onclick=()=>{const[rid,mid]=b.dataset.ccest.split("|");medEstoqueAbrir(rid,mid,()=>re(true))});
   document.querySelectorAll("[data-ccm]").forEach(b=>b.onclick=()=>{const[id,ac]=b.dataset.ccm.split("|");marRegistra(id,ac)});
   const lk=$("cclock");if(lk)lk.onclick=bloquear;
