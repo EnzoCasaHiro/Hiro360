@@ -28,7 +28,8 @@ test('5x2 com 44h passa até 15/12/2026 e fica acima do limite a partir de 16/12
   const f = ctx(), o = { tipo: '5x2', metaMin: 44 * 60, entrada: '08:00', intervalo: 60, intIni: '12:00', folgas: [5, 6] };
   assert.equal(f({ ...o, iso: '2026-12-10' }).acima, false);
   const r = f({ ...o, iso: '2026-12-20' });
-  assert.equal(r.acima, true); assert.equal(r.ok, false); assert.equal(r.limite, 42 * 60);
+  assert.equal(r.acima, true); assert.equal(r.limite, 42 * 60);
+  assert.equal(r.ok, true, 'fora da regra só avisa: dá para aplicar'); assert.equal(r.fora, true); assert.match(r.regras.join(' '), /44h.*42h/);
 });
 
 test('4x3 com 40h: 10h por dia, de segunda a quinta', () => {
@@ -37,17 +38,19 @@ test('4x3 com 40h: 10h por dia, de segunda a quinta', () => {
   assert.deepEqual(r.dias, [0, 1, 2, 3]); assert.equal(r.minDia, 600); assert.equal(r.minSemana, 40 * 60);
 });
 
-test('6x1 não existe mais no assistente; no personalizado, menos de 2 folgas é recusado', () => {
+test('6x1 e menos de 2 folgas: monta, mas avisa que está fora da regra', () => {
   const f = ctx();
-  assert.equal(f({ tipo: '6x1', metaMin: 2520, entrada: '08:00', intervalo: 60, folgas: [6], iso: '2026-12-20' }).ok, false);
-  assert.match(f({ tipo: 'pers', metaMin: 2520, entrada: '08:00', intervalo: 60, folgas: [6], iso: '2026-12-20' }).erros.join(' '), /2 folgas/);
+  const seis = f({ tipo: '6x1', metaMin: 2520, entrada: '08:00', intervalo: 60, folgas: [6], iso: '2026-12-20' });
+  assert.equal(seis.ok, true); assert.equal(seis.fora, true); assert.match(seis.regras.join(' '), /2 folgas/); assert.equal(seis.minDia, 420);
+  assert.equal(f({ tipo: '6x1', metaMin: 2520, entrada: '08:00', intervalo: 60, folgas: [6], iso: '2026-12-10' }).fora, false, 'antes de 16/12 a 6x1 era permitida');
+  assert.match(f({ tipo: 'pers', metaMin: 2520, entrada: '08:00', intervalo: 60, folgas: [6], iso: '2026-12-20' }).regras.join(' '), /2 folgas/);
   const r = j(f({ tipo: 'pers', metaMin: 30 * 60, entrada: '13:00', intervalo: 15, intIni: '16:00', folgas: [0, 5, 6], iso: '2026-12-20' }));
   assert.deepEqual(r.dias, [1, 2, 3, 4]); assert.equal(r.minDia, 450); assert.equal(r.texto, '13:00-16:00, 16:15-20:45');
 });
 
 test('5x2 com sábado curto: 4h no sábado, o resto dividido de segunda a sexta', () => {
   const r = j(ctx()({ tipo: 'pers', metaMin: 42 * 60, entrada: '08:00', intervalo: 60, intIni: '12:00', folgas: [6], curto: { dia: 5, min: 240 }, iso: '2026-12-20' }));
-  assert.equal(r.ok, false, '6 dias de trabalho: precisa de 2 folgas');
+  assert.equal(r.fora, true, '6 dias de trabalho: fora da regra das 2 folgas'); assert.equal(r.ok, true);
   const ok = j(ctx()({ tipo: 'pers', metaMin: 40 * 60, entrada: '08:00', intervalo: 60, intIni: '12:00', folgas: [0, 6], curto: { dia: 5, min: 240 }, iso: '2026-12-20' }));
   assert.equal(ok.ok, true); assert.deepEqual(ok.dias, [1, 2, 3, 4, 5]);
   assert.equal(ok.minDia, 540); assert.equal(ok.texto, '08:00-12:00, 13:00-18:00'); assert.deepEqual(ok.diasTexto, { 5: '08:00-12:00' });
@@ -90,9 +93,10 @@ test('dia a dia: segunda a quinta 8h, sexta 7h, fim de semana de folga = 39h', (
   assert.equal(r.minSemana, 39 * 60); assert.equal(r.porDia[4], 420);
 });
 
-test('dia a dia: 6 dias de trabalho é recusado; intervalo fora do horário também', () => {
+test('dia a dia: 6 dias de trabalho só avisa; intervalo fora do horário é recusado', () => {
   const f = ctx(), seis = {}; for (let w = 0; w < 6; w++) seis[w] = dd('08:00', '14:00');
-  assert.match(f({ tipo: 'dia', diaDia: seis, iso: '2026-12-20' }).erros.join(' '), /2 folgas/);
+  assert.match(f({ tipo: 'dia', diaDia: seis, iso: '2026-12-20' }).regras.join(' '), /2 folgas/);
+  assert.equal(f({ tipo: 'dia', diaDia: seis, iso: '2026-12-20' }).ok, true);
   assert.match(f({ tipo: 'dia', diaDia: { 0: dd('08:00', '17:00', '18:00', '19:00') }, iso: '2026-12-20' }).erros.join(' '), /Seg.*intervalo/);
   assert.match(f({ tipo: 'dia', diaDia: { 0: dd('08:00', '') }, iso: '2026-12-20' }).erros.join(' '), /Seg.*saída/);
 });

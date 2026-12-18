@@ -135,7 +135,7 @@ function openEscalaHist(igId){
     const x={ate,turno,escalaModo:F.escalaModo};
     if(F.escalaModo==="semana"){if(!F.dias.length)return er("Marque os dias da semana em que trabalhava.");x.dias=F.dias.slice()}
     if(F.escalaModo==="ciclo"){x.cicloTrab=+$o("#ehtrab").value||1;x.cicloFolga=+$o("#ehfolga").value||0;x.cicloInicio=$o("#ehini").value||"";if(!x.cicloInicio)return er("Informe uma data em que a pessoa trabalhou nesse ciclo.")}
-    {const e=escalaAcimaLimite(x,ate);if(e)return er(e+" (essa escala valeu até "+brDate(ate)+").")}
+    {const e=escalaAcimaLimite(x,ate);if(e)setTimeout(()=>toast("Lançada, mas fora da regra: "+e+" (essa escala valeu até "+brDate(ate)+").",true),80)}
     salva([...(S.integrantes[ig.id].escalaHist||[]).filter(h=>h.ate!==ate),x]);
     toast("Escala anterior lançada. O ponto foi recalculado.");$o("#ehate").value="";paint();
   };
@@ -226,7 +226,9 @@ function bindTurnos(){
       for(const w in(t.dias||{}))if(t.dias[w]&&!shiftSummary(t.dias[w]))return toast(`Turno ${t.no}: período inválido em ${WD_FULL[w]}.`,true);
     }
     // turno mais longo não pode deixar a escala de alguém acima do limite semanal (42h desde 16/12/2026)
-    for(const ig of integList().filter(i=>!semPonto(i)&&ativoEm(i))){const e=escalaAcimaLimite(ig,hojeIso(),D);if(e&&escalaMediaSemana(ig,D)>escalaMediaSemana(ig))return toast(`${nomeInteg(ig)}: ${e}`,true)}
+    // turno mais longo que deixa a escala de alguém fora da regra: salva e avisa
+    const foraRegra=integList().filter(i=>!semPonto(i)&&ativoEm(i)&&escalaAcimaLimite(i,hojeIso(),D)&&escalaMediaSemana(i,D)>escalaMediaSemana(i)).map(nomeInteg);
+    if(foraRegra.length)setTimeout(()=>toast(`Turnos salvos, mas a escala ficou fora da regra para: ${foraRegra.join(", ")}.`,true),80);
     saveCfg({turnos:D.map(t=>({no:+t.no,nome:t.nome||"",texto:t.texto,dias:{...(t.dias||{})}}))});toast("Turnos salvos.");TURN_DRAFT=null;
     if(POINT.result)calcular(false);setTimeout(()=>go("turnos",true),50);
   };
@@ -269,7 +271,7 @@ function bindTurnos(){
       const pills=tr.querySelectorAll(".daypill");if(pills.length)o.dias=[...pills].filter(b=>b.classList.contains("on")).map(b=>+b.dataset.day);
       const ct=tr.querySelector("[data-e=cicloTrab]"),cf=tr.querySelector("[data-e=cicloFolga]"),ci=tr.querySelector("[data-e=cicloInicio]");
       if(ct)o.cicloTrab=+ct.value||1;if(cf)o.cicloFolga=+cf.value||0;if(ci)o.cicloInicio=ci.value||"";
-      const er=escalaAcimaLimite(o,hojeIso());if(er){toast(er,true);go("turnos",true);return false}
+      const er=escalaAcimaLimite(o,hojeIso());if(er)setTimeout(()=>toast("Salva, mas fora da regra: "+er,true),80);
       put("integrantes",ig.id,o);if(POINT.result)calcular(false);return true;
     };
     tr.querySelector("[data-e=turno]").onchange=()=>{if(save()){toast("Escala atualizada.");go("turnos",true)}};
