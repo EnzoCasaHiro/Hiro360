@@ -151,7 +151,9 @@ function escalaMediaSemana(g,tl){
 }
 // texto do erro quando a escala passa do limite daquela data; null se está dentro
 // tl: lista de turnos ainda não salva (ao editar os turnos)
+// Até 15/12/2026 a 12x36 fica fora do limite de 44h; a partir de 16/12/2026 o limite de 42h vale para todas as escalas.
 function escalaAcimaLimite(g,iso,tl){
+  if(g&&String(iso||"")<ESC_42H&&eh1236(g))return null;
   const m=escalaMediaSemana(g,tl),l=escalaLimiteMin(iso),h=x=>String(Math.round(x/6)/10).replace(".",",")+"h";
   return m>l?`A escala soma ${h(m)} por semana${g.escalaModo&&g.escalaModo!=="semana"?" (em média)":""} e o máximo é ${h(l)}${l<44*60?" desde 16/12/2026":""}. Tire um dia de trabalho ou use um turno mais curto.`:null;
 }
@@ -1376,7 +1378,7 @@ function pgEscalaCalendario(){
 }
 function escHistResumo(i){
   const h=(i.escalaHist||[]).slice().sort((a,b)=>a.ate.localeCompare(b.ate));
-  return `<div class="sub" style="margin:8px 0 0">${h.length?"Antes: "+h.map(x=>`<b>${esc(escalaNome(x))}</b> até ${brDate(x.ate)}`).join(" · ")+". Acima, a escala atual. ":""}<button type="button" class="lnk" data-eschist="${i.id}">${h.length?"Ver ou mudar escalas anteriores":"Mudou de escala? Lançar a escala que valia antes"}</button></div>`;
+  return `<div class="sub" style="margin:8px 0 0">${h.length?"Antes: "+h.map(x=>`<b>${esc(escalaNome(x))}</b> até ${brDate(x.ate)}${escalaAcimaLimite(x,x.ate)?` <b style="color:var(--bad,#B3261E)" title="${esc(escalaAcimaLimite(x,x.ate))}">(acima de ${x.ate<ESC_42H?44:42}h)</b>`:""}`).join(" · ")+". Acima, a escala atual. ":""}<button type="button" class="lnk" data-eschist="${i.id}">${h.length?"Ver ou mudar escalas anteriores":"Mudou de escala? Lançar a escala que valia antes"}</button></div>`;
 }
 // escala com data: a configuração de cima vale a partir do dia seguinte ao "até" de cada escala anterior
 function openEscalaHist(igId){
@@ -1418,7 +1420,7 @@ function openEscalaHist(igId){
     const x={ate,turno,escalaModo:F.escalaModo};
     if(F.escalaModo==="semana"){if(!F.dias.length)return er("Marque os dias da semana em que trabalhava.");x.dias=F.dias.slice()}
     if(F.escalaModo==="ciclo"){x.cicloTrab=+$o("#ehtrab").value||1;x.cicloFolga=+$o("#ehfolga").value||0;x.cicloInicio=$o("#ehini").value||"";if(!x.cicloInicio)return er("Informe uma data em que a pessoa trabalhou nesse ciclo.")}
-    if(ate>=ESC_42H){const e=escalaAcimaLimite(x,ate);if(e)return er(e+" (essa escala valeu até "+brDate(ate)+").")}
+    {const e=escalaAcimaLimite(x,ate);if(e)return er(e+" (essa escala valeu até "+brDate(ate)+").")}
     salva([...(S.integrantes[ig.id].escalaHist||[]).filter(h=>h.ate!==ate),x]);
     toast("Escala anterior lançada. O ponto foi recalculado.");$o("#ehate").value="";paint();
   };

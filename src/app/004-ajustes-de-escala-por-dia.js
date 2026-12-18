@@ -88,7 +88,9 @@ function escalaMediaSemana(g,tl){
 }
 // texto do erro quando a escala passa do limite daquela data; null se está dentro
 // tl: lista de turnos ainda não salva (ao editar os turnos)
+// Até 15/12/2026 a 12x36 fica fora do limite de 44h; a partir de 16/12/2026 o limite de 42h vale para todas as escalas.
 function escalaAcimaLimite(g,iso,tl){
+  if(g&&String(iso||"")<ESC_42H&&eh1236(g))return null;
   const m=escalaMediaSemana(g,tl),l=escalaLimiteMin(iso),h=x=>String(Math.round(x/6)/10).replace(".",",")+"h";
   return m>l?`A escala soma ${h(m)} por semana${g.escalaModo&&g.escalaModo!=="semana"?" (em média)":""} e o máximo é ${h(l)}${l<44*60?" desde 16/12/2026":""}. Tire um dia de trabalho ou use um turno mais curto.`:null;
 }

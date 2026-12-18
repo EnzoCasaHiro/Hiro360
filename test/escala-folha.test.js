@@ -215,6 +215,7 @@ function ctxLimite() {
   const c = { turnosList: () => [{ no: 1, texto: '08:00-12:00, 13:00-17:48', dias: {} }, { no: 2, texto: '07:00-19:00', dias: {} }, { no: 3, texto: '08:00-16:00', dias: {} }, { no: 4, texto: '08:00-12:00, 13:00-16:24', dias: {} }] };
   vm.createContext(c);
   vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('009-turnos-integrantes.js', 'const WD_FULL', 'const integList'),
+    linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
     trecho('004-ajustes-de-escala-por-dia.js', 'const periodsFor', 'function dedupe('),
     trecho('004-ajustes-de-escala-por-dia.js', '// minutos por semana de uma escala', 'function escalaNome('), 'this.f={escalaLimiteMin,escalaMediaSemana,escalaAcimaLimite};'].join('\n'), c);
   return c.f;
@@ -246,4 +247,18 @@ test('ciclo 6x1 de 8h (48h por semana) é recusado a partir de 16/12', () => {
   assert.strictEqual(f.escalaMediaSemana(g), 48 * 60);
   assert.ok(f.escalaAcimaLimite(g, '2026-12-16'));
   assert.strictEqual(f.escalaAcimaLimite({}, '2026-12-16'), null, 'sem turno (folga) não tem limite a conferir');
+});
+
+test('antes de 16/12/2026: fora da 12x36 o máximo é 44h; a 12x36 não entra nesse limite', () => {
+  const c = { turnosList: () => [{ no: 1, texto: '08:00-12:00, 13:00-18:12', dias: {} }, { no: 2, texto: '07:00-20:00', dias: {} }] };
+  vm.createContext(c);
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('009-turnos-integrantes.js', 'const WD_FULL', 'const integList'),
+    linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
+    trecho('004-ajustes-de-escala-por-dia.js', 'const periodsFor', 'function dedupe('),
+    trecho('004-ajustes-de-escala-por-dia.js', '// minutos por semana de uma escala', 'function escalaNome('), 'this.f={escalaAcimaLimite};'].join('\n'), c);
+  const semana46 = { turno: 1, escalaModo: 'semana', dias: [0, 1, 2, 3, 4] }; // 9h12 x 5 = 46h
+  assert.match(c.f.escalaAcimaLimite(semana46, '2026-11-30'), /46h por semana e o máximo é 44h\./);
+  const p13 = { turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1 }; // 12x36 com plantão de 13h = 45,5h em média
+  assert.strictEqual(c.f.escalaAcimaLimite(p13, '2026-11-30'), null, '12x36 fica fora do limite de 44h');
+  assert.ok(c.f.escalaAcimaLimite(p13, '2026-12-20'), 'a partir de 16/12 o limite de 42h vale para todos');
 });
