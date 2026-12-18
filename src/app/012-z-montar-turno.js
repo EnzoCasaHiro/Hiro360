@@ -130,7 +130,7 @@ function mtAbrir(igId){
        <div><b>Horas por semana:</b> ${esc(mtH(r.minSemana))} · limite ${esc(mtH(r.limite))} · <b style="color:${r.acima?"var(--bad,#B3261E)":"var(--ok,#2E7D32)"}">${r.acima?"ACIMA DO LIMITE":"dentro do limite"}</b></div>
        ${r.noturnoSemana?`<div><b>Trabalho noturno:</b> ${esc(mtH(r.noturnoSemana))} por semana entre 22h e 5h (tem adicional noturno)</div>`:""}
        ${r.erros.length?`<div style="color:var(--bad,#B3261E);margin-top:6px">${esc(r.erros.join(" "))}</div>`:""}${r.avisos.map(a=>`<div style="margin-top:6px">⚠ ${esc(a)}</div>`).join("")}`:
-      `<div><b>Horário:</b> ${esc(r.texto)} · sai às ${esc(r.saida)}${Object.entries(r.diasTexto).map(([w,t])=>` · ${WDN[w]}: ${esc(t)}`).join("")}</div>
+      `<div><b>Horário:</b> ${!Object.keys(r.diasTexto).length||T.ciclo?`${esc(r.texto)} · sai às ${esc(r.saida)}`:[[r.dias.filter(w=>!r.diasTexto[w]),r.texto,r.minDia],...Object.entries(r.diasTexto).map(([w,t])=>[[+w],t,Math.round(+g("#mtcmin").value*60)])].map(([ws,t,m])=>`${esc(ws.map(w=>WDN[w]).join(", "))}: <b>${esc(t)}</b> (${esc(mtH(m))})`).join(" · ")}</div>
        <div><b>Dias trabalhados:</b> ${T.ciclo?`${esc(T.rot)}: em média ${String(r.diasSemana).replace(".",",")} por semana`:esc(r.dias.map(w=>WDN[w]).join(", "))+" ("+r.diasSemana+" por semana)"}</div>
        <div><b>Horas por dia:</b> ${esc(mtH(r.minDia))} trabalhadas${ivm&&r.intIni?" + "+esc(mtH(ivm))+" de intervalo":""}${Object.keys(r.diasTexto).length?" (no dia curto, "+esc(mtH(+g("#mtcmin").value*60))+")":""}</div>
        <div><b>Horas por semana:</b> ${esc(mtH(r.minSemana))}${T.ciclo?" em média":""} · limite ${esc(mtH(r.limite))} · <b style="color:${r.acima?"var(--bad,#B3261E)":"var(--ok,#2E7D32)"}">${r.acima?"ACIMA DO LIMITE":"dentro do limite"}</b></div>
@@ -141,6 +141,8 @@ function mtAbrir(igId){
   ov.querySelectorAll("[data-mt]").forEach(b=>b.onclick=()=>{const antes=tipo==="dia"?null:mtCalc(ler());tipo=b.dataset.mt;if(tipo==="dia")ddPreenche(antes);folgas=(MT_TIPOS[tipo].folgas||[]).slice();nomeAuto=true;pinta()});
   ov.querySelectorAll("[data-mth]").forEach(b=>b.onclick=()=>{g("#mtmeta").value=b.dataset.mth;pinta()});
   ov.querySelectorAll("[data-fol]").forEach(b=>b.onclick=()=>{const k=+b.dataset.fol;if(MT_TIPOS[tipo].trab&&!folgas.includes(k)&&folgas.length>=7-MT_TIPOS[tipo].trab)folgas=folgas.slice(1);folgas=folgas.includes(k)?folgas.filter(x=>x!==k):[...folgas,k];pinta()});
+  // dia mais curto: começa no último dia de trabalho da semana (ex.: sexta na 5x2), não na segunda
+  g("#mtcok").addEventListener("change",()=>{if(g("#mtcok").checked){const r=mtCalc({...ler(),curto:null});if(r.dias&&r.dias.length)g("#mtcdia").value=String(r.dias[r.dias.length-1])}});
   ov.querySelectorAll("input,select").forEach(i=>i.addEventListener(i.tagName==="SELECT"||i.type==="checkbox"?"change":"input",()=>{if(i.id==="mtnome")nomeAuto=false;else pinta()}));
   g("#mtcx").onclick=()=>ov.remove();
   g("#mtok").onclick=()=>{
