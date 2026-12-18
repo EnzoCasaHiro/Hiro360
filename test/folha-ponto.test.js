@@ -37,7 +37,7 @@ function resultado() {
 function contexto() {
   const ctx = { ExcelJS, console, Date, POINT: { result: resultado() }, PENDENCIA: 'pendencia', FALTA: 'falta',
     empresa: () => ({ razao: 'Casa Teste Ltda', cnpj: '12345678000199' }), integList: () => [ana, rosa, bia], semPonto: () => false, ativoEm: () => true,
-    nomeInteg: i => i.nomeCompleto || i.nome || '', escalasTexto: () => '44h semanais', escalaDaFolha: () => ({ texto: '44h semanais', min: 2640 }), flagsVisiveis: r => r.flags || [], FLAG_LABEL: {},
+    nomeInteg: i => i.nomeCompleto || i.nome || '', escalasTexto: () => '44h semanais', escalaDaFolha: () => ({ texto: '44h semanais', min: 2640 }), escalasDetalhe: () => [{ texto: '26/10 a 25/11: 44h semanais (Seg, Ter, Qua, Qui, Sex) · 08:00 às 17:00' }], flagsVisiveis: r => r.flags || [], FLAG_LABEL: {},
     folhaBanco: u => ({ mm: '11/2026', ant: 100, lanc: -60, saldo: u.t.saldo, fim: 100 + u.t.saldo - 60, notas: ['Nota de teste.'], linhas: [] }) };
   vm.createContext(ctx);
   vm.runInContext([
@@ -86,6 +86,7 @@ test('folha em PDF: texto com hífen comum, nome do arquivo sem acento e 31 dias
   const ctx = contexto(), R = ctx.POINT.result, ana = R.users[0];
   const P = ctx.f.fpdfPagina(ana, R, { razao: 'Casa Teste Ltda', cnpj: '12345678000199' });
   assert.strictEqual(P.cnpj, '12.345.678/0001-99');
+  assert.deepStrictEqual([...P.escalas], ['26/10 a 25/11: 44h semanais (Seg, Ter, Qua, Qui, Sex) · 08:00 às 17:00'], 'a folha impressa traz cada escala com datas e horário');
   assert.strictEqual(ctx.f.fpdfHm(-244, true), '-4:04');
   assert.strictEqual(ctx.f.fpdfHm(476, true), '+7:56');
   assert.strictEqual(ctx.f.fpdfHm(0, true), '0:00');

@@ -178,3 +178,34 @@ test('aviso: 12x36 com turno de 12h (ou 11h com intervalo) não avisa', () => {
 test('aviso: escala semanal com turno de 9h não avisa (não é 12x36)', () => {
   assert.strictEqual(ctxTurno([t44])({ turno: 2, escalaModo: 'semana', dias: [0, 1, 2, 3, 4] }), null);
 });
+
+// folha impressa: cada escala do período em uma linha, com datas e horário do turno (ex.: três escalas no mesmo mês)
+function ctxDetalhe() {
+  const c = { brDate: s => s.split('-').reverse().join('/'),
+    turnosList: () => [{ no: 1, texto: '08:00-12:00, 13:00-17:20', dias: { 5: '08:00-12:00' } }, { no: 2, texto: '07:00-19:00', dias: {} }, { no: 3, texto: '08:00-12:00, 13:00-16:48', dias: {} }] };
+  vm.createContext(c);
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('009-turnos-integrantes.js', 'const WD_FULL', 'function shiftSummary'),
+    trecho('009-turnos-integrantes.js', 'function shiftSummary', 'const integList'),
+    linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
+    trecho('004-ajustes-de-escala-por-dia.js', '// escala que valia antes', '// texto da escala para a folha'),
+    trecho('004-ajustes-de-escala-por-dia.js', 'function escalasTexto(', '\nconst ROW_RE'), 'this.f={escalasDetalhe};'].join('\n'), c);
+  return c.f;
+}
+const aline = { id: 'x', admissao: '2026-11-26', turno: 2, escalaModo: 'par', escalaHist: [
+  { ate: '2026-12-06', turno: 1, escalaModo: 'semana', dias: [0, 1, 2, 3, 4, 5] },
+  { ate: '2026-12-15', turno: 3, escalaModo: 'semana', dias: [0, 1, 2, 3, 4] }] };
+
+test('folha impressa lista as três escalas do período, cada uma com datas e horário', () => {
+  const l = JSON.parse(JSON.stringify(ctxDetalhe().escalasDetalhe(aline, '2026-11-26', '2026-12-25')));
+  assert.deepStrictEqual(l.map(x => [x.de, x.ate]), [['2026-11-26', '2026-12-06'], ['2026-12-07', '2026-12-15'], ['2026-12-16', '2026-12-25']]);
+  assert.match(l[0].texto, /^26\/11 a 06\/12: .*\(Seg, Ter, Qua, Qui, Sex, Sáb\) · Seg, Ter, Qua, Qui, Sex 08:00 às 12:00 e 13:00 às 17:20; Sáb 08:00 às 12:00$/);
+  assert.match(l[1].texto, /^07\/12 a 15\/12: .*\(Seg, Ter, Qua, Qui, Sex\) · 08:00 às 12:00 e 13:00 às 16:48$/);
+  assert.strictEqual(l[2].texto, '16/12 a 25/12: 12x36 · 07:00 às 19:00');
+});
+
+test('troca só do horário (mesma escala, outro turno) também vira linha nova', () => {
+  const ig = { id: 'y', turno: 2, escalaModo: 'par', escalaHist: [{ ate: '2026-12-10', turno: 3, escalaModo: 'par' }] };
+  const l = ctxDetalhe().escalasDetalhe(ig, '2026-11-26', '2026-12-25');
+  assert.strictEqual(l.length, 2);
+  assert.strictEqual(l[0].texto, '26/11 a 10/12: 12x36 · 08:00 às 12:00 e 13:00 às 16:48');
+});

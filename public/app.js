@@ -156,11 +156,11 @@ function aviso1236Turno(g){
   return`A escala é 12x36, mas o turno ${t.no}${t.nome?" ("+t.nome+")":""} tem ${hs.length>1?hs.join(" ou ")+" conforme o dia":hs[0]}: o previsto de cada plantão sai com essas horas e o saldo fica errado. Um plantão de 12x36 tem 12h (ou 11h com 1h de intervalo): escolha ou crie um turno de plantão.`;
 }
 // trechos do período com a mesma escala, para a folha de ponto mostrar as duas quando houve mudança
-function escalasPeriodo(ig,de,ate){
-  const out=[];if(!ig||!de||!ate)return out;
+function escalasPeriodo(ig,de,ate,rotulo){
+  const out=[],nm=rotulo||escalaNome;if(!ig||!de||!ate)return out;
   // só o tempo em que a pessoa trabalhou na casa: da admissão ao desligamento
   if(ig.admissao&&ig.admissao>de)de=ig.admissao;if(ig.desligamento&&ig.desligamento<ate)ate=ig.desligamento;
-  for(let d=de;d<=ate;d=addDaysIso(d,1)){const n=escalaNome(igNaData(ig,d)),u=out[out.length-1];if(u&&u.nome===n)u.ate=d;else out.push({nome:n,de:d,ate:d})}
+  for(let d=de;d<=ate;d=addDaysIso(d,1)){const n=nm(igNaData(ig,d)),u=out[out.length-1];if(u&&u.nome===n)u.ate=d;else out.push({nome:n,de:d,ate:d})}
   return out;
 }
 // texto da escala para a folha de ponto: sempre a do cadastro (turno e dias da escala), que é a do contrato.
@@ -173,6 +173,18 @@ function escalaDaFolha(u,R){
 function escalasTexto(ig,de,ate){
   const l=escalasPeriodo(ig,de,ate);
   return l.length<=1?(l[0]?l[0].nome:"—"):l.map(x=>`${x.nome} de ${brDate(x.de).slice(0,5)} a ${brDate(x.ate).slice(0,5)}`).join(" · ");
+}
+// horário do turno de uma escala, para a folha impressa ("08:00 às 12:00 e 13:00 às 17:20"); dias com horário diferente aparecem separados
+function escalaHorario(g){
+  if(!g||!g.turno)return"";const t=turnosList().find(x=>String(x.no)===String(g.turno));if(!t)return"";
+  const ws=g.escalaModo&&g.escalaModo!=="semana"?[0,1,2,3,4,5,6]:(g.dias||[0,1,2,3,4]).slice().sort(),gr=[];
+  ws.forEach(w=>{const h=String((t.dias&&t.dias[w])||t.texto||"").split(",").map(p=>p.trim().replace(/\s*-\s*/," às ")).join(" e "),u=gr.find(x=>x.h===h);if(u)u.ws.push(w);else gr.push({h,ws:[w]})});
+  return gr.length===1?gr[0].h:gr.map(x=>x.ws.map(w=>WD_FULL[w].slice(0,3)).join(", ")+" "+x.h).join("; ");
+}
+// cada escala do período em uma linha, com datas e horário, para a folha de ponto que o integrante assina
+function escalasDetalhe(ig,de,ate){
+  const nh=g=>{const n=escalaNome(g),h=escalaHorario(g);return n+(h?" · "+h:"")};
+  return escalasPeriodo(ig,de,ate,nh).map(x=>({de:x.de,ate:x.ate,texto:`${brDate(x.de).slice(0,5)} a ${brDate(x.ate).slice(0,5)}: ${x.nome}`}));
 }
 const ROW_RE=/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*?)\s+(\d+)\s+(\d{4})[/-](\d{2})[/-](\d{2})\s+(\d{1,2}):(\d{2}):(\d{2})\s*$/;
 function parseRawlog(text){
@@ -18478,7 +18490,7 @@ function fpdfPagina(u,R,e){
   const D=folhaDados(u,R),ig=u.ig||{},ym=refYm(R.end),fb=D.fb,maxP=Math.max(2,...D.rows.map(r=>r.pares.length));
   const alerta=fb.notas.find(t=>/negativo acima/i.test(t))||"",outras=fb.notas.filter(t=>t!==alerta);
   return{nome:nomeInteg(ig)||u.nome,cargo:[ig.cargo,ig.depto].filter(Boolean).join(" · ")||"—",cpf:ig.cpf||"—",admissao:ig.admissao?brDate(ig.admissao):"—",
-    relogio:u.uid!=null?String(u.uid):"—",escala:escalaDaFolha(u,R).texto,ym,ref:ym.slice(5)+"/"+ym.slice(0,4),periodo:folhaPeriodoTxt(ig,R),
+    relogio:u.uid!=null?String(u.uid):"—",escala:escalaDaFolha(u,R).texto,escalas:ig.id?escalasDetalhe(ig,R.start,R.end).map(x=>x.texto):[],ym,ref:ym.slice(5)+"/"+ym.slice(0,4),periodo:folhaPeriodoTxt(ig,R),
     empresa:(e.razao||"Casa Hiro")+(e.cnpj?" · CNPJ "+fpdfCnpj(e.cnpj):""),razao:e.razao||"Casa Hiro",cnpj:fpdfCnpj(e.cnpj),maxP,
     linhas:D.rows.map(r=>{const p=[];for(let k=0;k<maxP;k++){const iv=r.pares[k]||[];p.push(fpdfHora(iv[0]),fpdfHora(iv[1]))}
       return{data:brDate(r.day).slice(0,5),dia:r.dia==="sab"?"sáb":r.dia,fds:r.fds,pares:p,ajuste:r.ajuste?(r.ajuste>0?"+":"")+r.ajuste+" min":"·",trab:fpdfHm(r.worked),prev:fpdfHm(r.expected),saldo:fpdfHm(r.saldo,true),saldoMin:r.saldo,etq:r.etq,texto:r.texto}}),
@@ -18502,16 +18514,19 @@ function fpdfDesenha(doc,P,lg,emitido){
   f("bold",11,C.branco);txt("Referência "+P.ref,W-M,27,{align:"right"});
   f("normal",8,C.slogan);txt("Período "+P.periodo,W-M,45,{align:"right"});
   /* cartão do integrante */
-  let y=85;fill(C.branco);draw(C.linha);doc.setLineWidth(.6);doc.roundedRect(M,y,CW,68,6,6,"FD");
-  fill(C.med);doc.roundedRect(M,y,5,68,2.5,2.5,"F");
+  // cada escala do período em uma linha (datas, escala e horário): o cartão cresce e o resto da página desce
+  const escs=P.escalas.slice(0,6),ex=escs.length?6+escs.length*10:0;
+  let y=85;fill(C.branco);draw(C.linha);doc.setLineWidth(.6);doc.roundedRect(M,y,CW,68+ex,6,6,"FD");
+  fill(C.med);doc.roundedRect(M,y,5,68+ex,2.5,2.5,"F");
   f("bold",14,C.esc);txt(fpdfCabe(doc,P.nome,CW-40),M+20,y+15);
   f("normal",8.5,C.mute);txt(fpdfCabe(doc,P.cargo,CW-40),M+20,y+29);
-  [["CPF",P.cpf,0],["ADMISSÃO",P.admissao,85],["Nº NO RELÓGIO",P.relogio,170],["ESCALA",P.escala,247]].forEach(([k,v,dx],i)=>{
+  [["CPF",P.cpf,0],["ADMISSÃO",P.admissao,85],["Nº NO RELÓGIO",P.relogio,170],["ESCALA",P.escalas.length>1?P.escalas.length+" escalas no período (abaixo)":P.escala,247]].forEach(([k,v,dx],i)=>{
     // texto comprido (a escala): diminui a letra até 6,5 antes de cortar
     const w=i===3?CW-20-dx-12:78;let tam=8.5;f("bold",tam,C.ink);while(tam>6.5&&doc.getTextWidth(String(v))>w){tam-=.5;f("bold",tam,C.ink)}
     f("normal",6,C.mute);txt(k,M+20+dx,y+44);f("bold",tam,C.ink);txt(fpdfCabe(doc,v,w),M+20+dx,y+54)});
+  escs.forEach((t,i)=>{f("normal",7.6,C.ink);txt(fpdfCabe(doc,t,CW-40),M+20,y+70+i*10)});
   /* 4 cartões de totais */
-  y=164;const gap=10,cw=(CW-3*gap)/4;
+  y=164+ex;const gap=10,cw=(CW-3*gap)/4;
   [["TRABALHADO",P.trab+" h",P.t.comPonto+" dias com registro",null],["PREVISTO",P.prev+" h",P.t.apurados+" dias na escala",null],
    ["SALDO DO PERÍODO",P.saldo+" h","trabalhado - previsto",P.saldoMin],["BANCO P/ PRÓXIMO PERÍODO",P.fim+" h","antes: "+P.ant+" h",P.fimMin]].forEach(([k,v,s,m],i)=>{
     const x=M+i*(cw+gap),tinta=m==null?null:m<0?C.vermClaro:C.claro;
@@ -18521,7 +18536,7 @@ function fpdfDesenha(doc,P,lg,emitido){
   const rodapeY=H-22,notasH=(P.notas.length?10*P.notas.length:0)+(P.alerta?22:0);
   let assinY=rodapeY-48,declY=assinY-62,boxY=declY-12-notasH-70;
   /* tabela diária */
-  const tabY=227,headH=17,totH=16,n=P.linhas.length,rh=fpdfAlturaLinha(n,boxY-12-tabY-headH-totH);
+  const tabY=227+ex,headH=17,totH=16,n=P.linhas.length,rh=fpdfAlturaLinha(n,boxY-12-tabY-headH-totH);
   // mês com poucos dias: o bloco de baixo sobe para logo depois da tabela (o rodapé fica no fim da página)
   {const sobe=Math.max(0,boxY-(tabY+headH+n*rh+totH+14));boxY-=sobe;declY-=sobe;assinY-=sobe}
   // colunas de batida dividem o espaço que sobra (sempre deixando 60 pt para a observação): com 5 ou mais pares ainda cabe na página

@@ -93,11 +93,11 @@ function aviso1236Turno(g){
   return`A escala é 12x36, mas o turno ${t.no}${t.nome?" ("+t.nome+")":""} tem ${hs.length>1?hs.join(" ou ")+" conforme o dia":hs[0]}: o previsto de cada plantão sai com essas horas e o saldo fica errado. Um plantão de 12x36 tem 12h (ou 11h com 1h de intervalo): escolha ou crie um turno de plantão.`;
 }
 // trechos do período com a mesma escala, para a folha de ponto mostrar as duas quando houve mudança
-function escalasPeriodo(ig,de,ate){
-  const out=[];if(!ig||!de||!ate)return out;
+function escalasPeriodo(ig,de,ate,rotulo){
+  const out=[],nm=rotulo||escalaNome;if(!ig||!de||!ate)return out;
   // só o tempo em que a pessoa trabalhou na casa: da admissão ao desligamento
   if(ig.admissao&&ig.admissao>de)de=ig.admissao;if(ig.desligamento&&ig.desligamento<ate)ate=ig.desligamento;
-  for(let d=de;d<=ate;d=addDaysIso(d,1)){const n=escalaNome(igNaData(ig,d)),u=out[out.length-1];if(u&&u.nome===n)u.ate=d;else out.push({nome:n,de:d,ate:d})}
+  for(let d=de;d<=ate;d=addDaysIso(d,1)){const n=nm(igNaData(ig,d)),u=out[out.length-1];if(u&&u.nome===n)u.ate=d;else out.push({nome:n,de:d,ate:d})}
   return out;
 }
 // texto da escala para a folha de ponto: sempre a do cadastro (turno e dias da escala), que é a do contrato.
@@ -110,6 +110,18 @@ function escalaDaFolha(u,R){
 function escalasTexto(ig,de,ate){
   const l=escalasPeriodo(ig,de,ate);
   return l.length<=1?(l[0]?l[0].nome:"—"):l.map(x=>`${x.nome} de ${brDate(x.de).slice(0,5)} a ${brDate(x.ate).slice(0,5)}`).join(" · ");
+}
+// horário do turno de uma escala, para a folha impressa ("08:00 às 12:00 e 13:00 às 17:20"); dias com horário diferente aparecem separados
+function escalaHorario(g){
+  if(!g||!g.turno)return"";const t=turnosList().find(x=>String(x.no)===String(g.turno));if(!t)return"";
+  const ws=g.escalaModo&&g.escalaModo!=="semana"?[0,1,2,3,4,5,6]:(g.dias||[0,1,2,3,4]).slice().sort(),gr=[];
+  ws.forEach(w=>{const h=String((t.dias&&t.dias[w])||t.texto||"").split(",").map(p=>p.trim().replace(/\s*-\s*/," às ")).join(" e "),u=gr.find(x=>x.h===h);if(u)u.ws.push(w);else gr.push({h,ws:[w]})});
+  return gr.length===1?gr[0].h:gr.map(x=>x.ws.map(w=>WD_FULL[w].slice(0,3)).join(", ")+" "+x.h).join("; ");
+}
+// cada escala do período em uma linha, com datas e horário, para a folha de ponto que o integrante assina
+function escalasDetalhe(ig,de,ate){
+  const nh=g=>{const n=escalaNome(g),h=escalaHorario(g);return n+(h?" · "+h:"")};
+  return escalasPeriodo(ig,de,ate,nh).map(x=>({de:x.de,ate:x.ate,texto:`${brDate(x.de).slice(0,5)} a ${brDate(x.ate).slice(0,5)}: ${x.nome}`}));
 }
 const ROW_RE=/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*?)\s+(\d+)\s+(\d{4})[/-](\d{2})[/-](\d{2})\s+(\d{1,2}):(\d{2}):(\d{2})\s*$/;
 function parseRawlog(text){
