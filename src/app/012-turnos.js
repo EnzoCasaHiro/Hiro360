@@ -61,7 +61,7 @@ function pgEscalaCalendario(){
     else if(aj&&aj.tipo==="folga"){bg="var(--azul-palido)";ring=";box-shadow:inset 0 0 0 2px var(--azul-mar)";tit="folga lançada"+(aj.obs?" — "+aj.obs:"")}
     else if(aj){bg="var(--verde-medio)";ring=";box-shadow:0 0 0 2px var(--madeira)";tit="escala lançada"+(aj.obs?" — "+aj.obs:"")}
     else if(e.on)bg="var(--verde-medio)";
-    return `<td style="padding:2px"><button type="button" data-escd="${ig.id}|${d}" title="${brDate(d)} — ${tit}. Clique para ajustar." style="width:18px;height:18px;border:0;border-radius:4px;padding:0;cursor:pointer;background:${bg}${ring}"></button></td>`;
+    return `<td style="padding:2px;text-align:center"><button type="button" data-escd="${ig.id}|${d}" title="${brDate(d)} — ${tit}. Clique para ajustar." style="width:18px;height:18px;border:0;border-radius:4px;padding:0;cursor:pointer;background:${bg}${ring}"></button></td>`;
   };
   const linha=ig=>`<tr><td style="position:sticky;left:0;background:var(--card);white-space:nowrap;font-weight:700">${esc(nomeInteg(ig))}${ESCUI.group==="nome"?`<span class="sub" style="font-weight:400;margin-left:6px">${esc(cargoDe(ig))}</span>`:""}</td>${days.map(d=>cell(ig,d)).join("")}</tr>`;
   let corpo;
@@ -84,7 +84,7 @@ function pgEscalaCalendario(){
     <div><label>Cargo</label><select id="esccargo"><option value="">Todos os cargos</option>${cargos.map(c=>`<option ${c===ESCUI.cargo?"selected":""}>${esc(c)}</option>`).join("")}</select></div></div>
    ${!days.length?`<div class="callout sand">Período inválido: a data "De" precisa ser antes da data "Até".</div>`:days.length>46?`<div class="callout sand">Escolha um período de até 45 dias para ver a grade.</div>`:
    !people.length?`<div class="empty">Nenhum integrante com turno definido${ESCUI.cargo?" nesse cargo":" ainda"}. Defina o turno de cada um logo abaixo.</div>`:
-   `<div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th>${days.map(d=>`<th class="n" style="padding:4px 2px">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>${corpo}</tbody></table></div>
+   `<div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th>${days.map(d=>`<th style="padding:4px 2px;text-align:center">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>${corpo}</tbody></table></div>
    <div class="legend" style="margin-top:10px"><span><i style="background:var(--verde-medio)"></i>Trabalha</span><span><i style="background:var(--areia-esc)"></i>Folga</span>
     <span><i style="background:var(--azul-palido);box-shadow:inset 0 0 0 2px var(--azul-mar)"></i>Folga lançada</span>
     <span><i style="background:var(--verde-medio);box-shadow:0 0 0 2px var(--madeira)"></i>Escala lançada</span>

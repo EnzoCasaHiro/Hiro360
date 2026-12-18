@@ -253,3 +253,49 @@ test('entrada de remédios: o servidor confere o formato e preenche autor e hora
   const antigo = { ...r, por: 'Bia', em: '2026-12-18T10:00:00.000Z' };
   assert.equal(perm.preserva(enf, 'entmed/e9', { ...r, por: 'X' }, antigo).por, 'Bia', 'autor e hora da entrada não mudam');
 });
+
+test('evolução: o profissional é sempre quem está logado (novas) e não muda nas que já existem', async () => {
+  const bia = { id: 'u_bia', admin: 0, name: 'Bia Cuidadora' };
+  const cuid = await ctx({ 'acessos/u_bia': { perfil: 'cuidador', ativo: true } }, bia);
+  const enf = await ctx({ 'acessos/u_bia': { perfil: 'enf', ativo: true } }, bia);
+  const ant = { itens: [{ id: 'e1', prof: 'Carla Enfermeira', texto: 'a' }] };
+  const novo = { itens: [{ id: 'e1', prof: 'Outra Pessoa', texto: 'a' }, { id: 'e2', prof: 'Dr. Fulano', texto: 'b' }, { id: 'e3', texto: 'c' }] };
+  for (const c of [cuid, enf]) {
+    const r = perm.preserva(c, 'config/evo_2026', novo, ant).itens;
+    assert.deepEqual(r.map(x => x.prof), ['Carla Enfermeira', 'Bia Cuidadora', 'Bia Cuidadora']);
+  }
+  // documento novo do ano: todas entram com o nome de quem grava
+  assert.deepEqual(perm.preserva(enf, 'config/evo_2027', { itens: [{ id: 'e9', prof: 'X' }] }, null).itens, [{ id: 'e9', prof: 'Bia Cuidadora' }]);
+});
+
+test('evolução: id repetido, item sem id, assinatura e conta sem nome não burlam o profissional', async () => {
+  const bia = { id: 'u_bia', admin: 0, name: 'Bia Cuidadora' };
+  const enf = await ctx({ 'acessos/u_bia': { perfil: 'enf', ativo: true } }, bia);
+  const ant = { itens: [{ id: 'e1', prof: 'Carla', texto: 'a', ass: { por: 'Carla', h: 'x' } }, { prof: 'Dr Sem Id', texto: 'velho' }] };
+  const novo = { itens: [...ant.itens, { id: 'e1', prof: 'Carla', texto: 'falso' }, { prof: 'Dr Sem Id', texto: 'novo' }, { id: 'e2', texto: 'b', ass: { por: 'Carla', h: 'y' } }] };
+  const r = perm.preserva(enf, 'config/evo_2026', novo, ant).itens;
+  assert.deepEqual(r.map(x => x.prof), ['Carla', 'Dr Sem Id', 'Bia Cuidadora', 'Bia Cuidadora', 'Bia Cuidadora']);
+  assert.equal(r[0].ass.por, 'Carla'); // assinatura antiga fica
+  assert.equal(r[4].ass.por, 'Bia Cuidadora'); // assinatura nova é de quem grava
+  // assinatura de registro antigo não pode ser trocada
+  const r2 = perm.preserva(enf, 'config/evo_2026', { itens: [{ ...ant.itens[0], ass: { por: 'Outro', h: 'z' } }] }, ant).itens;
+  assert.deepEqual(r2[0].ass, { por: 'Carla', h: 'x' });
+  // conta sem nome: o nome mandado pela tela não vale
+  const semNome = await ctx({ 'acessos/u_ana': { perfil: 'enf', ativo: true } }, ana);
+  assert.equal(perm.preserva(semNome, 'config/evo_2026', { itens: [{ id: 'e9', prof: 'Dr Falso' }] }, null).itens[0].prof, undefined);
+});
+
+test('medicação (medreg): quem administrou é sempre a conta logada, o nome mandado pela tela não vale', async () => {
+  const bia = { id: 'u_bia', admin: 0, name: 'Bia Cuidadora' };
+  const c = await ctx({ 'acessos/u_bia': { perfil: 'cuidador', ativo: true } }, bia);
+  const r = perm.preserva(c, 'medreg/r1_m1_2026-12-18_0800', { res: 'r1', status: 'dado', por: 'i_outra', porNome: 'Outra Pessoa' }, null);
+  assert.equal(r.porNome, 'Bia Cuidadora');
+  const semNome = await ctx({ 'acessos/u_ana': { perfil: 'cuidador', ativo: true } }, ana);
+  assert.equal(perm.preserva(semNome, 'medreg/x', { status: 'dado', porNome: 'Falso' }, null).porNome, undefined);
+});
+
+test('restauração de backup pelo administrador mantém os nomes originais das doses e evoluções', async () => {
+  const chefe = await ctx({}, { id: 'u_adm', admin: 1, name: 'Direção' });
+  assert.equal(perm.preserva(chefe, 'medreg/x', { status: 'dado', porNome: 'Bia Cuidadora' }, null).porNome, 'Bia Cuidadora');
+  assert.deepEqual(perm.preserva(chefe, 'config/evo_2026', { itens: [{ id: 'e1', prof: 'Carla' }] }, null).itens, [{ id: 'e1', prof: 'Carla' }]);
+});

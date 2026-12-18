@@ -111,8 +111,8 @@ new MutationObserver(ms=>{ms.forEach(m=>m.addedNodes.forEach(n=>{
   },30)}))}).observe(document.body,{childList:true});
 /* --- impressão com cabeçalho e logo (400) --- */
 const _xpQ=xmPrint;
-xmPrint=function(titulo,html){const e=empresa(),m=xqaC().marca||{},lg=m.logo||(document.querySelector("aside .logo")&&document.querySelector("aside .logo").dataset.orig)||"";
-  const cab=`<div class="xqcab" style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #1E5C2A;padding-bottom:8px;margin-bottom:12px">${lg?`<img src="${lg}" style="height:48px;${m.logo?"":"filter:none;background:#1E5C2A;padding:4px;border-radius:6px"}">`:""}<div><b style="font-size:16px">${f6Esc(m.nome||e.razao||"Casa Hiro")}</b><div style="font-size:12px">${f6Esc([e.cnpj?"CNPJ "+e.cnpj:"",e.endereco,e.telefone].filter(Boolean).join(" · "))}</div></div></div>`;
+xmPrint=function(titulo,html){const e=empresa(),m=xqaC().marca||{},lg=m.logo||"data:image/png;base64,"+LOGO_B64; // sem logo própria na marca: a logo verde da Casa Hiro
+  const cab=`<div class="xqcab" style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #1E5C2A;padding-bottom:8px;margin-bottom:12px">${lg?`<img src="${lg}" alt="Casa Hiro" style="height:52px">`:""}<div><b style="font-size:16px">${f6Esc(m.nome||e.razao||"Casa Hiro")}</b><div style="font-size:12px">${f6Esc([e.cnpj?"CNPJ "+e.cnpj:"",e.endereco,e.telefone].filter(Boolean).join(" · "))}</div></div></div>`;
   return _xpQ.call(this,titulo,cab+html)};
 /* --- seções do painel inicial: aparência, ajuda, quiosque, marca --- */
 xmReg("home","aparencia","Aparência e ajuda","Aparência e acessibilidade",()=>{

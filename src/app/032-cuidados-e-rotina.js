@@ -12,7 +12,12 @@ function medHoras(txt){
   while((m=re.exec(txt))){const h=+m[1],mi=m[2]?+m[2]:0;if(h<24&&mi<60)out.push(String(h).padStart(2,"0")+":"+String(mi).padStart(2,"0"))}
   return[...new Set(out)].sort();
 }
-const MAR={data:hojeIso(),por:"",res:""};
+const MAR={data:hojeIso(),por:"",res:"",fpor:""};
+/* quem registra a dose é sempre quem está logado (o servidor grava o nome da conta em porNome); por = integrante ligado à conta */
+const marEu=()=>{const v=typeof xoC==="function"?(xoC().vinculos||{})[ACC.uid]:"";return v&&S.integrantes[v]?v:""};
+const marQuem=g=>g?(g.porNome||(g.por&&S.integrantes[g.por]?nomeInteg(S.integrantes[g.por]):"")):"";
+/* filtro "Administrado por": os nomes de quem registrou doses na lista */
+const marPorOpts=(regs,sel)=>`<option value="">Todos</option>${[...new Set(regs.map(marQuem).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt")).map(n=>`<option ${n===sel?"selected":""}>${esc(n)}</option>`).join("")}`;
 function marSlots(data){
   const out=[];
   resAtivos().forEach(r=>(r.meds||[]).forEach(m=>{
@@ -25,21 +30,21 @@ function marSlots(data){
 const marAtrasada=(s,data)=>{if(S.medreg[s.id]||!s.h)return false;const h=hojeIso();return data<h||(data===h&&minDe(s.h)+30<=minDe(agoraHM()))};
 const MAR_ST={dado:["Administrado",0],recusado:["Recusou",2],indisponivel:["Não disponível",3]};
 function marHtml(){
-  const sl=marSlots(MAR.data).filter(s=>!MAR.res||s.r.id===MAR.res),reg=s=>S.medreg[s.id],h=hojeIso();
+  const reg=s=>S.medreg[s.id],h=hojeIso(),sl0=marSlots(MAR.data).filter(s=>!MAR.res||s.r.id===MAR.res),sl=sl0.filter(s=>!MAR.fpor||marQuem(reg(s))===MAR.fpor);
   const dados=sl.filter(s=>reg(s)&&reg(s).status==="dado").length,outros=sl.filter(s=>reg(s)&&reg(s).status!=="dado").length,atr=sl.filter(s=>marAtrasada(s,MAR.data)).length,pend=sl.length-dados-outros;
   const pode=podeEd("cuid");
   const controlados=resAtivos().flatMap(r=>(r.meds||[]).filter(m=>(m.controlado||medEst(m))&&(!m.fim||m.fim>=h)).map(m=>({r,m})));
   return `<div class="card"><div class="row" style="align-items:flex-end">
     <div style="flex:none"><label>Dia</label><div style="display:flex;gap:6px"><button class="b sec sm" data-mard="-1">‹</button><input type="date" id="mardata" value="${MAR.data}" style="width:150px"><button class="b sec sm" data-mard="1">›</button><button class="b sec sm" data-mard="0">Hoje</button></div></div>
     <div><label>Residente</label><select id="marres"><option value="">Todos</option>${xResOpts(MAR.res)}</select></div>
-    ${pode?`<div><label>Quem está administrando *</label><select id="marpor"><option value=""></option>${xIntegOpts(MAR.por,true)}</select></div>`:""}</div>
+    <div><label>Administrado por</label><select id="marpor">${marPorOpts(sl0.map(reg).filter(Boolean),MAR.fpor)}</select></div></div>${pode?`<p class="sub" style="margin:8px 0 0">Registrando como <b>${esc(f4Quem()||"(sem nome)")}</b>.</p>`:""}
    <div class="stats" style="margin-top:12px"><div class="stat"><b>${dados}</b><span>administradas</span></div><div class="stat ${pend?"warn":""}"><b>${pend}</b><span>a administrar</span></div><div class="stat"><b>${outros}</b><span>recusadas ou indisponíveis</span></div>
     <div class="stat ${atr?"bad":""}" ${atr?'style="border-left-color:var(--urgente)"':""}><b ${atr?'style="color:var(--urgente)"':""}>${atr}</b><span>atrasadas</span></div></div>
    ${sl.length?`<div class="wrap" style="margin-top:12px"><table><thead><tr><th>Hora</th><th>Residente</th><th>Medicamento</th><th>Dose / via</th><th>Situação</th><th></th></tr></thead><tbody>${sl.map(s=>{
      const g=reg(s),atras=marAtrasada(s,MAR.data),al=(s.r.alergias||"").trim();
      return `<tr ${atras?'style="background:var(--urgente-bg,#fdecea)"':""}><td><b>${s.h||"—"}</b></td><td><b>${esc(resNome(s.r))}</b><div class="sub">quarto ${esc(s.r.quarto||"—")}${al?` · <span style="color:var(--urgente)">alergia: ${esc(al)}</span>`:""}</div></td>
       <td>${esc(s.m.nome)}${s.m.controlado?` <span class="pill s-atestado">controlado</span>`:""}${s.m.obs?`<div class="sub">${esc(s.m.obs)}</div>`:""}${!s.h?`<div class="sub">sem horário definido</div>`:""}</td><td>${esc([s.m.dose,s.m.via].filter(Boolean).join(" · "))}</td>
-      <td>${g?xPill(MAR_ST[g.status][1],MAR_ST[g.status][0])+`<div class="sub">${esc(xNomeInteg(g.por)||"")}${g.conf?" · conf. "+esc(xNomeInteg(g.conf)):""}${g.obs?" · "+esc(g.obs):""}</div>`:atras?xPill(3,"atrasada"):xPill(1,"a administrar")}</td>
+      <td>${g?xPill(MAR_ST[g.status][1],MAR_ST[g.status][0])+`<div class="sub">${esc(marQuem(g))}${g.conf?" · conf. "+esc(xNomeInteg(g.conf)):""}${g.obs?" · "+esc(g.obs):""}</div>`:atras?xPill(3,"atrasada"):xPill(1,"a administrar")}</td>
       <td style="white-space:nowrap">${pode?(g?`<button class="b sec sm" data-mar="${s.id}|desfaz">Desfazer</button>`:`<button class="b sm" data-mar="${s.id}|dado">Administrado</button> <button class="b sec sm" data-mar="${s.id}|recusado">Recusou</button> <button class="b sec sm" data-mar="${s.id}|indisponivel">Faltou</button>`):""}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty" style="margin-top:12px">Nenhum medicamento com horário para este dia. Cadastre os medicamentos no Prontuário, aba “Medicamentos em uso”. Aceito horários como “8h e 20h”, “08:00, 14:00” ou “8/8h”.</div>`}
    <p class="sub" style="margin:10px 0 0">Registro interno de apoio à rotina. A prescrição válida é a assinada pelo médico. Horários do tipo “6/6h” são interpretados automaticamente (06h, 12h, 18h e 00h); confira.</p></div>
    ${controlados.length?`<div class="card"><h2>Estoque dos remédios</h2><p class="sub" style="margin:0 0 6px">Cada residente tem o seu. Cada dose registrada como “Administrado” desconta do saldo.</p>${controlados.map(({r,m})=>{const n=medEstNivel(m);return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}${m.controlado?` <span class="pill s-atestado">controlado</span>`:""}</div><div class="sub">${esc(medEstTxt(m))}</div></div>${n?xPill(n,n===3?"acabou":n===2?"acabando":"comprar logo"):""}${medEstPode()?`<button class="b sec sm" data-marent="${esc(r.id)}">Entrada</button> <button class="b sec sm" data-marest="${esc(r.id)}|${esc(m.id)}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
@@ -49,16 +54,16 @@ function marRegistra(slotId,acao){
   const baixa=(sinal)=>{if(!medEst(s.m))return;const c=medConsumo(s.m);resSave(resAll().map(x=>x.id===s.r.id?{...x,meds:(x.meds||[]).map(m=>m.id===s.m.id?{...m,estoque:medArred(Math.max(0,+m.estoque+sinal*c))}:m)}:x))};
   const antes=S.medreg[slotId];
   if(acao==="desfaz"){if(antes&&antes.status==="dado")baixa(1);del("medreg",slotId);return go("cuid",true)}
-  if(!MAR.por)return toast("Escolha acima quem está administrando.",true);
+  const por=marEu();
   const grava=(extra)=>{
     if(antes&&antes.status==="dado"&&acao!=="dado")baixa(1);if(acao==="dado"&&!(antes&&antes.status==="dado"))baixa(-1);
-    put("medreg",slotId,{res:s.r.id,med:s.m.id,medNome:s.m.nome,dose:s.m.dose||"",data:MAR.data,hora:s.h,status:acao,por:MAR.por,...extra,em:new Date().toISOString()});go("cuid",true);
+    put("medreg",slotId,{res:s.r.id,med:s.m.id,medNome:s.m.nome,dose:s.m.dose||"",data:MAR.data,hora:s.h,status:acao,por,porNome:f4Quem(),...extra,em:new Date().toISOString()});go("cuid",true);
   };
   if(acao==="dado"&&s.m.controlado){
     const ov=openModal(`<h3>Medicamento controlado</h3><p class="sub">${esc(s.m.nome)} — ${esc(resNome(s.r))}. Peça a conferência de uma segunda pessoa.</p><label>Conferido por *</label><select id="mcconf"><option value=""></option>${xIntegOpts("",true)}</select><div class="err" id="mcerr"></div>
      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b sec" id="mccx">Cancelar</button><button class="b" id="mcok">Registrar</button></div>`);
     ov.querySelector("#mccx").onclick=()=>ov.remove();
-    ov.querySelector("#mcok").onclick=()=>{const c=ov.querySelector("#mcconf").value;if(!c)return ov.querySelector("#mcerr").textContent="Informe quem conferiu.";if(c===MAR.por)return ov.querySelector("#mcerr").textContent="Quem confere precisa ser outra pessoa.";ov.remove();grava({conf:c})};
+    ov.querySelector("#mcok").onclick=()=>{const c=ov.querySelector("#mcconf").value;if(!c)return ov.querySelector("#mcerr").textContent="Informe quem conferiu.";if(por&&c===por)return ov.querySelector("#mcerr").textContent="Quem confere precisa ser outra pessoa.";ov.remove();grava({conf:c})};
     return;
   }
   if(acao!=="dado"){
@@ -72,7 +77,7 @@ function bindMar(){
   document.querySelectorAll("[data-mard]").forEach(b=>b.onclick=()=>{const n=+b.dataset.mard;MAR.data=n===0?hojeIso():addDaysIso(MAR.data,n);re()});
   const d=$("mardata");if(d)d.onchange=()=>{if(d.value){MAR.data=d.value;re()}};
   const r=$("marres");if(r)r.onchange=()=>{MAR.res=r.value;re()};
-  const p=$("marpor");if(p)p.onchange=()=>{MAR.por=p.value};
+  const p=$("marpor");if(p)p.onchange=()=>{MAR.fpor=p.value;re()};
   document.querySelectorAll("[data-mar]").forEach(b=>b.onclick=()=>{const[id,ac]=b.dataset.mar.split("|");marRegistra(id,ac)});
   document.querySelectorAll("[data-marent]").forEach(b=>b.onclick=()=>medEntradaAbrir(b.dataset.marent,re));
   document.querySelectorAll("[data-marest]").forEach(b=>b.onclick=()=>{const[rid,mid]=b.dataset.marest.split("|");medEstoqueAbrir(rid,mid,re)});
@@ -104,7 +109,7 @@ const ocoCrud={id:"ocor2",col:"ocor2",mod:"cuid",novoLabel:"Registrar ocorrênci
   padrao:()=>({data:hojeIso(),hora:agoraHM(),grav:"leve",status:"aberta",evo:true}),
   depois:(o,antigo)=>{
     if(!o.evo||antigo)return;
-    evoMutate(l=>[...l,{id:uid8(),res:o.res,data:o.data,hora:o.hora||"",cat:"Enfermagem",prof:"",texto:`Ocorrência — ${o.tipo} (${o.grav}). ${o.desc}${o.conduta?" Condutas: "+o.conduta:""}${o.famNot?" Família avisada.":""}`,interc:true,em:new Date().toISOString()}]);
+    evoMutate(l=>[...l,{id:uid8(),res:o.res,data:o.data,hora:o.hora||"",cat:"Enfermagem",prof:f4Quem(),texto:`Ocorrência — ${o.tipo} (${o.grav}). ${o.desc}${o.conduta?" Condutas: "+o.conduta:""}${o.famNot?" Família avisada.":""}`,interc:true,em:new Date().toISOString()}]);
   },
   resumo:(L)=>{const ab=L.filter(x=>x.status!=="encerrada").length,m=hojeIso().slice(0,7),mes=L.filter(x=>(String(x.data||"")).startsWith(m)).length;
     return `<div class="stats"><div class="stat ${ab?"warn":""}"><b>${ab}</b><span>em aberto</span></div><div class="stat"><b>${mes}</b><span>neste mês</span></div><div class="stat"><b>${L.filter(x=>(String(x.data||"")).startsWith(m)&&x.tipo==="Queda").length}</b><span>quedas no mês</span></div></div>`},
@@ -221,7 +226,7 @@ const ativCrud={id:"ativ",col:"ativ",mod:"cuid",novoLabel:"Registrar atividade",
   campos:[{k:"data",l:"Data",t:"date",req:true},{k:"hora",l:"Hora",t:"time"},{k:"tipo",l:"Tipo",t:"sel",opts:ATIV_TIPOS,req:true},{k:"titulo",l:"Título",req:true},{k:"prof",l:"Profissional ou condutor"},{k:"local",l:"Local"},
     {k:"part",l:"Participantes (marque quem esteve presente)",t:"resmulti",full:true},{k:"obs",l:"Observações",t:"ta",full:true},{k:"evo",l:"Registrar na evolução de cada participante",t:"check"}],
   padrao:()=>({data:hojeIso()}),
-  depois:(o,antigo)=>{if(!o.evo||antigo)return;evoMutate(l=>[...l,...(o.part||[]).map(rid=>({id:uid8(),res:rid,data:o.data,hora:o.hora||"",cat:o.tipo==="Fisioterapia"?"Fisioterapia":o.tipo==="Psicologia"?"Psicologia":o.tipo==="Terapia ocupacional"?"Terapia ocupacional":o.tipo==="Fonoaudiologia"?"Fonoaudiologia":"Outra",prof:o.prof||"",texto:`Participou de “${o.titulo}” (${o.tipo}).${o.obs?" "+o.obs:""}`,interc:false,em:new Date().toISOString()}))])},
+  depois:(o,antigo)=>{if(!o.evo||antigo)return;evoMutate(l=>[...l,...(o.part||[]).map(rid=>({id:uid8(),res:rid,data:o.data,hora:o.hora||"",cat:o.tipo==="Fisioterapia"?"Fisioterapia":o.tipo==="Psicologia"?"Psicologia":o.tipo==="Terapia ocupacional"?"Terapia ocupacional":o.tipo==="Fonoaudiologia"?"Fonoaudiologia":"Outra",prof:f4Quem(),texto:`Participou de “${o.titulo}” (${o.tipo}).${o.obs?" "+o.obs:""}`,interc:false,em:new Date().toISOString()}))])},
   cols:[{h:"Data",v:r=>brDate(r.data)+(r.hora?" "+r.hora:"")},{h:"Tipo",k:"tipo"},{h:"Atividade",k:"titulo"},{h:"Quem conduziu",k:"prof"},{h:"Participantes",v:r=>(r.part||[]).length}],
   filtros:{l:"Tipo",opts:ATIV_TIPOS,fn:(r,f)=>r.tipo===f},ordem:(a,b)=>(b.data+(b.hora||"")).localeCompare(a.data+(a.hora||"")),vazio:"Nenhuma atividade registrada.",busca:r=>r.titulo+" "+(r.prof||"")};
 function ativHtml(){
@@ -274,7 +279,7 @@ const agresCrud={id:"agres",col:"agres",mod:"cuid",novoLabel:"Agendar consulta, 
     {k:"data",l:"Data",t:"date",req:true},{k:"hora",l:"Hora",t:"time"},{k:"acomp",l:"Quem acompanha",t:"integ"},{k:"transp",l:"Transporte",ph:"Ex.: carro da casa, ambulância"},{k:"prep",l:"Preparo (jejum, documentos, pedido médico)",full:true},
     {k:"status",l:"Situação",t:"sel",opts:["agendado","realizado","cancelado","remarcado"],req:true,def:"agendado"},{k:"obs",l:"Resultado ou observações",t:"ta",full:true}],
   padrao:()=>({data:hojeIso(),status:"agendado"}),
-  depois:(o)=>{if(o.status==="realizado"&&o.obs&&!o.evoOk){evoMutate(l=>[...l,{id:uid8(),res:o.res,data:o.data,hora:o.hora||"",cat:"Outra",prof:"",texto:`${o.tipo}${o.esp?" ("+o.esp+")":""} realizado(a). ${o.obs}`,interc:false,em:new Date().toISOString()}])}},
+  depois:(o)=>{if(o.status==="realizado"&&o.obs&&!o.evoOk){evoMutate(l=>[...l,{id:uid8(),res:o.res,data:o.data,hora:o.hora||"",cat:"Outra",prof:f4Quem(),texto:`${o.tipo}${o.esp?" ("+o.esp+")":""} realizado(a). ${o.obs}`,interc:false,em:new Date().toISOString()}])}},
   cols:[{h:"Data",v:r=>brDate(r.data)+(r.hora?" "+r.hora:"")},{h:"Residente",v:r=>xNomeRes(r.res)},{h:"O quê",v:r=>r.tipo+(r.esp?" — "+r.esp:"")},{h:"Acompanha",v:r=>r.acomp?xNomeInteg(r.acomp):""},{h:"Situação",html:r=>xPill(r.status==="realizado"?0:r.status==="cancelado"?2:1,r.status)}],
   filtros:{l:"Situação",opts:["agendado","realizado","cancelado","remarcado"],fn:(r,f)=>r.status===f},ordem:(a,b)=>b.data.localeCompare(a.data),vazio:"Nenhum compromisso de saúde registrado.",busca:r=>xNomeRes(r.res)+" "+(r.esp||"")};
 
@@ -336,7 +341,7 @@ XEVENTOS.push(pre=>xs("agres").filter(a=>a.status==="agendado"&&(String(a.data||
 REPORTS.push(
  {id:"cu_mar",g:"Residentes",t:"Folha de medicação do dia",d:"Horários, doses e quem administrou, para o dia escolhido na aba Medicação.",pii:true,b:()=>({titulo:"Medicação — "+brDate(MAR.data),sub:relSub({},false),sensivel:true,
    cols:[{h:"Hora",w:8},{h:"Residente",w:24},{h:"Quarto",w:8},{h:"Medicamento",w:28},{h:"Dose / via",w:20},{h:"Situação",w:16},{h:"Responsável",w:22}],
-   rows:marSlots(MAR.data).map(s=>{const g=S.medreg[s.id];return[s.h||"—",resNome(s.r),s.r.quarto||"",s.m.nome+(s.m.controlado?" (controlado)":""),[s.m.dose,s.m.via].filter(Boolean).join(" · "),g?MAR_ST[g.status][0]:"A administrar",g?xNomeInteg(g.por)+(g.conf?" / "+xNomeInteg(g.conf):""):""]})})},
+   rows:marSlots(MAR.data).map(s=>{const g=S.medreg[s.id];return[s.h||"—",resNome(s.r),s.r.quarto||"",s.m.nome+(s.m.controlado?" (controlado)":""),[s.m.dose,s.m.via].filter(Boolean).join(" · "),g?MAR_ST[g.status][0]:"A administrar",g?marQuem(g)+(g.conf?" / "+xNomeInteg(g.conf):""):""]})})},
  {id:"cu_ocor",g:"Residentes",t:"Ocorrências dos residentes",d:"Quedas, intercorrências e demais eventos, com gravidade e situação.",pii:true,b:()=>({titulo:"Ocorrências dos residentes",sub:relSub({},false),sensivel:true,
    cols:[{h:"Data",t:"date",w:12},{h:"Residente",w:24},{h:"Tipo",w:26},{h:"Gravidade",w:12},{h:"Situação",w:16},{h:"Família avisada",w:12,c:true},{h:"Descrição",w:50}],
    rows:xs("ocor2").sort((a,b)=>b.data.localeCompare(a.data)).map(o=>[o.data,xNomeRes(o.res),o.tipo,o.grav,o.status,o.famNot?"Sim":"Não",o.desc])})},

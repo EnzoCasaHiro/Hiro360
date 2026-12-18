@@ -208,12 +208,12 @@ const CLR={ok:"var(--verde-medio)",falta:"var(--bad)",pendencia:"var(--madeira)"
 function heatmap(R){
   const days=[];for(let d=R.start;d<=R.end;d=addDaysIso(d,1))days.push(d);
   if(days.length>62)return "";
-  return `<div class="card"><h2>Mapa de frequência do período</h2><p class="sub" style="margin:0 0 10px">Cada quadrado é um dia. Clique para ver ou resolver.</p><div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th>${days.map(d=>`<th class="n" style="padding:4px 2px">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>
+  return `<div class="card"><h2>Mapa de frequência do período</h2><p class="sub" style="margin:0 0 10px">Cada quadrado é um dia. Clique para ver ou resolver.</p><div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th>${days.map(d=>`<th style="padding:4px 2px;text-align:center">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>
    ${R.users.map(u=>{
      const byDay=new Map(u.rows.map(r=>[r.day,r]));
      return `<tr><td style="position:sticky;left:0;background:var(--card);white-space:nowrap;font-weight:700">${esc(u.nome)}</td>${days.map(d=>{
        const r=byDay.get(d);if(!r)return `<td></td>`;
-       return `<td style="padding:2px"><button data-oc="${u.uid}" data-day="${d}" title="${brDate(d)} ${r.wd} — ${STL[r.status]}${r.oc?": "+esc(r.oc.texto||OC[r.oc.tipo]):""}" style="width:19px;height:19px;border:0;border-radius:4px;background:${CLR[r.status]};cursor:pointer"></button></td>`;
+       return `<td style="padding:2px;text-align:center"><button data-oc="${u.uid}" data-day="${d}" title="${brDate(d)} ${r.wd} — ${STL[r.status]}${r.oc?": "+esc(r.oc.texto||OC[r.oc.tipo]):""}" style="width:19px;height:19px;border:0;border-radius:4px;background:${CLR[r.status]};cursor:pointer"></button></td>`;
      }).join("")}</tr>`;
    }).join("")}</tbody></table></div></div>`;
 }

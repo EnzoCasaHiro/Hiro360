@@ -110,7 +110,7 @@ async function finReciboPdf(id){
   try{
     const{jsPDF}=window.jspdf,doc=new jsPDF({unit:"pt",format:"a4"}),W=doc.internal.pageSize.getWidth(),emp=empresa(),val=finNum(e);
     const txt=(t,x,y,o)=>doc.text(String(t),x,y,o||{});
-    doc.setFillColor(30,92,42);doc.rect(0,0,W,70,"F");doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(20);txt("RECIBO",40,44);
+    doc.setFillColor(30,92,42);doc.rect(0,0,W,70,"F");let rx=40;try{const lg=await logosMarca();doc.addImage(lg.branco,"PNG",40,10,36,50,"logoRecibo","FAST");rx=86}catch(err){console.warn("logotipo fora do recibo",err)}doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(20);txt("RECIBO",rx,44);
     doc.setFontSize(10);doc.setFont("helvetica","normal");txt(`Nº ${e.pago.replace(/-/g,"")}-${e.id.slice(0,4).toUpperCase()}`,W-40,44,{align:"right"});
     doc.setTextColor(60,60,60);doc.setFontSize(12);
     doc.setFont("helvetica","bold");doc.setFontSize(22);txt(fmtBRL(val),W/2,130,{align:"center"});

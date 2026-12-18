@@ -1121,12 +1121,12 @@ const CLR={ok:"var(--verde-medio)",falta:"var(--bad)",pendencia:"var(--madeira)"
 function heatmap(R){
   const days=[];for(let d=R.start;d<=R.end;d=addDaysIso(d,1))days.push(d);
   if(days.length>62)return "";
-  return `<div class="card"><h2>Mapa de frequência do período</h2><p class="sub" style="margin:0 0 10px">Cada quadrado é um dia. Clique para ver ou resolver.</p><div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th>${days.map(d=>`<th class="n" style="padding:4px 2px">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>
+  return `<div class="card"><h2>Mapa de frequência do período</h2><p class="sub" style="margin:0 0 10px">Cada quadrado é um dia. Clique para ver ou resolver.</p><div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th>${days.map(d=>`<th style="padding:4px 2px;text-align:center">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>
    ${R.users.map(u=>{
      const byDay=new Map(u.rows.map(r=>[r.day,r]));
      return `<tr><td style="position:sticky;left:0;background:var(--card);white-space:nowrap;font-weight:700">${esc(u.nome)}</td>${days.map(d=>{
        const r=byDay.get(d);if(!r)return `<td></td>`;
-       return `<td style="padding:2px"><button data-oc="${u.uid}" data-day="${d}" title="${brDate(d)} ${r.wd} — ${STL[r.status]}${r.oc?": "+esc(r.oc.texto||OC[r.oc.tipo]):""}" style="width:19px;height:19px;border:0;border-radius:4px;background:${CLR[r.status]};cursor:pointer"></button></td>`;
+       return `<td style="padding:2px;text-align:center"><button data-oc="${u.uid}" data-day="${d}" title="${brDate(d)} ${r.wd} — ${STL[r.status]}${r.oc?": "+esc(r.oc.texto||OC[r.oc.tipo]):""}" style="width:19px;height:19px;border:0;border-radius:4px;background:${CLR[r.status]};cursor:pointer"></button></td>`;
      }).join("")}</tr>`;
    }).join("")}</tbody></table></div></div>`;
 }
@@ -1354,7 +1354,7 @@ function pgEscalaCalendario(){
     else if(aj&&aj.tipo==="folga"){bg="var(--azul-palido)";ring=";box-shadow:inset 0 0 0 2px var(--azul-mar)";tit="folga lançada"+(aj.obs?" — "+aj.obs:"")}
     else if(aj){bg="var(--verde-medio)";ring=";box-shadow:0 0 0 2px var(--madeira)";tit="escala lançada"+(aj.obs?" — "+aj.obs:"")}
     else if(e.on)bg="var(--verde-medio)";
-    return `<td style="padding:2px"><button type="button" data-escd="${ig.id}|${d}" title="${brDate(d)} — ${tit}. Clique para ajustar." style="width:18px;height:18px;border:0;border-radius:4px;padding:0;cursor:pointer;background:${bg}${ring}"></button></td>`;
+    return `<td style="padding:2px;text-align:center"><button type="button" data-escd="${ig.id}|${d}" title="${brDate(d)} — ${tit}. Clique para ajustar." style="width:18px;height:18px;border:0;border-radius:4px;padding:0;cursor:pointer;background:${bg}${ring}"></button></td>`;
   };
   const linha=ig=>`<tr><td style="position:sticky;left:0;background:var(--card);white-space:nowrap;font-weight:700">${esc(nomeInteg(ig))}${ESCUI.group==="nome"?`<span class="sub" style="font-weight:400;margin-left:6px">${esc(cargoDe(ig))}</span>`:""}</td>${days.map(d=>cell(ig,d)).join("")}</tr>`;
   let corpo;
@@ -1377,7 +1377,7 @@ function pgEscalaCalendario(){
     <div><label>Cargo</label><select id="esccargo"><option value="">Todos os cargos</option>${cargos.map(c=>`<option ${c===ESCUI.cargo?"selected":""}>${esc(c)}</option>`).join("")}</select></div></div>
    ${!days.length?`<div class="callout sand">Período inválido: a data "De" precisa ser antes da data "Até".</div>`:days.length>46?`<div class="callout sand">Escolha um período de até 45 dias para ver a grade.</div>`:
    !people.length?`<div class="empty">Nenhum integrante com turno definido${ESCUI.cargo?" nesse cargo":" ainda"}. Defina o turno de cada um logo abaixo.</div>`:
-   `<div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th>${days.map(d=>`<th class="n" style="padding:4px 2px">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>${corpo}</tbody></table></div>
+   `<div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th>${days.map(d=>`<th style="padding:4px 2px;text-align:center">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>${corpo}</tbody></table></div>
    <div class="legend" style="margin-top:10px"><span><i style="background:var(--verde-medio)"></i>Trabalha</span><span><i style="background:var(--areia-esc)"></i>Folga</span>
     <span><i style="background:var(--azul-palido);box-shadow:inset 0 0 0 2px var(--azul-mar)"></i>Folga lançada</span>
     <span><i style="background:var(--verde-medio);box-shadow:0 0 0 2px var(--madeira)"></i>Escala lançada</span>
@@ -6272,11 +6272,11 @@ function bindPres(){
   const ps=$("ppsv");if(ps)ps.onclick=()=>{resSave(resAll().map(x=>x.id===r.id?{...x,plano:{objetivos:$("ppo").value.trim(),intervencoes:$("ppi").value.trim(),revisao:$("ppr").value||"",atualizadoEm:hojeIso()}}:x));toast("Plano terapêutico salvo.");re()};
 }
 function openEvolucao(resId,retifica){
-  const ints=integList(),now=new Date();
+  const now=new Date();
   const ov=openModal(`<h3>${retifica?"Retificar registro":"Nova evolução"}</h3>${retifica?`<div class="callout sand" style="margin-bottom:10px">Corrige o registro de ${brDate(retifica.data)} ${esc(retifica.hora||"")} (${esc(retifica.cat)}). O original continua guardado.</div>`:""}
    <div class="row"><div><label>Data</label><input type="date" id="evd" value="${hojeIso()}"></div><div><label>Hora</label><input type="time" id="evh" value="${now.toTimeString().slice(0,5)}"></div>
    <div><label>Categoria</label><select id="evc">${EVO_CATS.map(c=>`<option ${(retifica?retifica.cat:"Enfermagem")===c?"selected":""}>${c}</option>`).join("")}</select></div></div>
-   <label>Profissional</label><input id="evp" list="evpl" placeholder="Quem está registrando"><datalist id="evpl">${ints.map(i=>`<option value="${esc(nomeInteg(i))}${i.cargo?" — "+esc(i.cargo):""}">`).join("")}</datalist>
+   <label>Profissional</label><input id="evp" value="${esc(f4Quem())}" readonly tabindex="-1" style="background:var(--verde-palido);cursor:default" title="Sempre quem está logado no sistema">
    ${retifica?"":`<label>Modelo de registro (opcional)</label><select id="evmod"><option value="">—</option>${EVO_MODELOS.map(([n],i)=>`<option value="${i}">${n}</option>`).join("")}</select>`}
    <label>Registro</label><textarea id="evt" style="min-height:110px" placeholder="Descreva o que foi observado e feito, sem julgar a pessoa."></textarea>
    <label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="evi"><span>Intercorrência (queda, febre, recusa alimentar, mudança de comportamento...)</span></label>
@@ -6285,7 +6285,7 @@ function openEvolucao(resId,retifica){
   const mm=g("#evmod");if(mm)mm.onchange=()=>{if(mm.value!==""){const t=g("#evt");t.value=(t.value?t.value+"\n":"")+EVO_MODELOS[+mm.value][1];t.focus()}};
   g("#evsv").onclick=()=>{
     const texto=g("#evt").value.trim(),data=g("#evd").value;if(!texto)return g("#everr").textContent="Escreva o registro.";if(!data)return g("#everr").textContent="Informe a data.";
-    const novo={id:uid8(),res:resId,data,hora:g("#evh").value,cat:g("#evc").value,prof:g("#evp").value.trim(),texto:retifica?`Retificação do registro de ${brDate(retifica.data)} ${retifica.hora||""}: ${texto}`:texto,interc:g("#evi").checked,em:new Date().toISOString(),...(retifica?{retifica:retifica.id}:{})};
+    const novo={id:uid8(),res:resId,data,hora:g("#evh").value,cat:g("#evc").value,prof:f4Quem(),texto:retifica?`Retificação do registro de ${brDate(retifica.data)} ${retifica.hora||""}: ${texto}`:texto,interc:g("#evi").checked,em:new Date().toISOString(),...(retifica?{retifica:retifica.id}:{})};
     evoMutate(l=>[...l,novo]);ov.remove();toast("Registro salvo.");go("pres",true);
   };
 }
@@ -7470,7 +7470,12 @@ function medHoras(txt){
   while((m=re.exec(txt))){const h=+m[1],mi=m[2]?+m[2]:0;if(h<24&&mi<60)out.push(String(h).padStart(2,"0")+":"+String(mi).padStart(2,"0"))}
   return[...new Set(out)].sort();
 }
-const MAR={data:hojeIso(),por:"",res:""};
+const MAR={data:hojeIso(),por:"",res:"",fpor:""};
+/* quem registra a dose é sempre quem está logado (o servidor grava o nome da conta em porNome); por = integrante ligado à conta */
+const marEu=()=>{const v=typeof xoC==="function"?(xoC().vinculos||{})[ACC.uid]:"";return v&&S.integrantes[v]?v:""};
+const marQuem=g=>g?(g.porNome||(g.por&&S.integrantes[g.por]?nomeInteg(S.integrantes[g.por]):"")):"";
+/* filtro "Administrado por": os nomes de quem registrou doses na lista */
+const marPorOpts=(regs,sel)=>`<option value="">Todos</option>${[...new Set(regs.map(marQuem).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt")).map(n=>`<option ${n===sel?"selected":""}>${esc(n)}</option>`).join("")}`;
 function marSlots(data){
   const out=[];
   resAtivos().forEach(r=>(r.meds||[]).forEach(m=>{
@@ -7483,21 +7488,21 @@ function marSlots(data){
 const marAtrasada=(s,data)=>{if(S.medreg[s.id]||!s.h)return false;const h=hojeIso();return data<h||(data===h&&minDe(s.h)+30<=minDe(agoraHM()))};
 const MAR_ST={dado:["Administrado",0],recusado:["Recusou",2],indisponivel:["Não disponível",3]};
 function marHtml(){
-  const sl=marSlots(MAR.data).filter(s=>!MAR.res||s.r.id===MAR.res),reg=s=>S.medreg[s.id],h=hojeIso();
+  const reg=s=>S.medreg[s.id],h=hojeIso(),sl0=marSlots(MAR.data).filter(s=>!MAR.res||s.r.id===MAR.res),sl=sl0.filter(s=>!MAR.fpor||marQuem(reg(s))===MAR.fpor);
   const dados=sl.filter(s=>reg(s)&&reg(s).status==="dado").length,outros=sl.filter(s=>reg(s)&&reg(s).status!=="dado").length,atr=sl.filter(s=>marAtrasada(s,MAR.data)).length,pend=sl.length-dados-outros;
   const pode=podeEd("cuid");
   const controlados=resAtivos().flatMap(r=>(r.meds||[]).filter(m=>(m.controlado||medEst(m))&&(!m.fim||m.fim>=h)).map(m=>({r,m})));
   return `<div class="card"><div class="row" style="align-items:flex-end">
     <div style="flex:none"><label>Dia</label><div style="display:flex;gap:6px"><button class="b sec sm" data-mard="-1">‹</button><input type="date" id="mardata" value="${MAR.data}" style="width:150px"><button class="b sec sm" data-mard="1">›</button><button class="b sec sm" data-mard="0">Hoje</button></div></div>
     <div><label>Residente</label><select id="marres"><option value="">Todos</option>${xResOpts(MAR.res)}</select></div>
-    ${pode?`<div><label>Quem está administrando *</label><select id="marpor"><option value=""></option>${xIntegOpts(MAR.por,true)}</select></div>`:""}</div>
+    <div><label>Administrado por</label><select id="marpor">${marPorOpts(sl0.map(reg).filter(Boolean),MAR.fpor)}</select></div></div>${pode?`<p class="sub" style="margin:8px 0 0">Registrando como <b>${esc(f4Quem()||"(sem nome)")}</b>.</p>`:""}
    <div class="stats" style="margin-top:12px"><div class="stat"><b>${dados}</b><span>administradas</span></div><div class="stat ${pend?"warn":""}"><b>${pend}</b><span>a administrar</span></div><div class="stat"><b>${outros}</b><span>recusadas ou indisponíveis</span></div>
     <div class="stat ${atr?"bad":""}" ${atr?'style="border-left-color:var(--urgente)"':""}><b ${atr?'style="color:var(--urgente)"':""}>${atr}</b><span>atrasadas</span></div></div>
    ${sl.length?`<div class="wrap" style="margin-top:12px"><table><thead><tr><th>Hora</th><th>Residente</th><th>Medicamento</th><th>Dose / via</th><th>Situação</th><th></th></tr></thead><tbody>${sl.map(s=>{
      const g=reg(s),atras=marAtrasada(s,MAR.data),al=(s.r.alergias||"").trim();
      return `<tr ${atras?'style="background:var(--urgente-bg,#fdecea)"':""}><td><b>${s.h||"—"}</b></td><td><b>${esc(resNome(s.r))}</b><div class="sub">quarto ${esc(s.r.quarto||"—")}${al?` · <span style="color:var(--urgente)">alergia: ${esc(al)}</span>`:""}</div></td>
       <td>${esc(s.m.nome)}${s.m.controlado?` <span class="pill s-atestado">controlado</span>`:""}${s.m.obs?`<div class="sub">${esc(s.m.obs)}</div>`:""}${!s.h?`<div class="sub">sem horário definido</div>`:""}</td><td>${esc([s.m.dose,s.m.via].filter(Boolean).join(" · "))}</td>
-      <td>${g?xPill(MAR_ST[g.status][1],MAR_ST[g.status][0])+`<div class="sub">${esc(xNomeInteg(g.por)||"")}${g.conf?" · conf. "+esc(xNomeInteg(g.conf)):""}${g.obs?" · "+esc(g.obs):""}</div>`:atras?xPill(3,"atrasada"):xPill(1,"a administrar")}</td>
+      <td>${g?xPill(MAR_ST[g.status][1],MAR_ST[g.status][0])+`<div class="sub">${esc(marQuem(g))}${g.conf?" · conf. "+esc(xNomeInteg(g.conf)):""}${g.obs?" · "+esc(g.obs):""}</div>`:atras?xPill(3,"atrasada"):xPill(1,"a administrar")}</td>
       <td style="white-space:nowrap">${pode?(g?`<button class="b sec sm" data-mar="${s.id}|desfaz">Desfazer</button>`:`<button class="b sm" data-mar="${s.id}|dado">Administrado</button> <button class="b sec sm" data-mar="${s.id}|recusado">Recusou</button> <button class="b sec sm" data-mar="${s.id}|indisponivel">Faltou</button>`):""}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty" style="margin-top:12px">Nenhum medicamento com horário para este dia. Cadastre os medicamentos no Prontuário, aba “Medicamentos em uso”. Aceito horários como “8h e 20h”, “08:00, 14:00” ou “8/8h”.</div>`}
    <p class="sub" style="margin:10px 0 0">Registro interno de apoio à rotina. A prescrição válida é a assinada pelo médico. Horários do tipo “6/6h” são interpretados automaticamente (06h, 12h, 18h e 00h); confira.</p></div>
    ${controlados.length?`<div class="card"><h2>Estoque dos remédios</h2><p class="sub" style="margin:0 0 6px">Cada residente tem o seu. Cada dose registrada como “Administrado” desconta do saldo.</p>${controlados.map(({r,m})=>{const n=medEstNivel(m);return `<div class="doc"><div class="grow"><div class="nm">${esc(m.nome)} — ${esc(resNome(r))}${m.controlado?` <span class="pill s-atestado">controlado</span>`:""}</div><div class="sub">${esc(medEstTxt(m))}</div></div>${n?xPill(n,n===3?"acabou":n===2?"acabando":"comprar logo"):""}${medEstPode()?`<button class="b sec sm" data-marent="${esc(r.id)}">Entrada</button> <button class="b sec sm" data-marest="${esc(r.id)}|${esc(m.id)}">Ajustar estoque</button>`:""}</div>`}).join("")}</div>`:""}`;
@@ -7507,16 +7512,16 @@ function marRegistra(slotId,acao){
   const baixa=(sinal)=>{if(!medEst(s.m))return;const c=medConsumo(s.m);resSave(resAll().map(x=>x.id===s.r.id?{...x,meds:(x.meds||[]).map(m=>m.id===s.m.id?{...m,estoque:medArred(Math.max(0,+m.estoque+sinal*c))}:m)}:x))};
   const antes=S.medreg[slotId];
   if(acao==="desfaz"){if(antes&&antes.status==="dado")baixa(1);del("medreg",slotId);return go("cuid",true)}
-  if(!MAR.por)return toast("Escolha acima quem está administrando.",true);
+  const por=marEu();
   const grava=(extra)=>{
     if(antes&&antes.status==="dado"&&acao!=="dado")baixa(1);if(acao==="dado"&&!(antes&&antes.status==="dado"))baixa(-1);
-    put("medreg",slotId,{res:s.r.id,med:s.m.id,medNome:s.m.nome,dose:s.m.dose||"",data:MAR.data,hora:s.h,status:acao,por:MAR.por,...extra,em:new Date().toISOString()});go("cuid",true);
+    put("medreg",slotId,{res:s.r.id,med:s.m.id,medNome:s.m.nome,dose:s.m.dose||"",data:MAR.data,hora:s.h,status:acao,por,porNome:f4Quem(),...extra,em:new Date().toISOString()});go("cuid",true);
   };
   if(acao==="dado"&&s.m.controlado){
     const ov=openModal(`<h3>Medicamento controlado</h3><p class="sub">${esc(s.m.nome)} — ${esc(resNome(s.r))}. Peça a conferência de uma segunda pessoa.</p><label>Conferido por *</label><select id="mcconf"><option value=""></option>${xIntegOpts("",true)}</select><div class="err" id="mcerr"></div>
      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b sec" id="mccx">Cancelar</button><button class="b" id="mcok">Registrar</button></div>`);
     ov.querySelector("#mccx").onclick=()=>ov.remove();
-    ov.querySelector("#mcok").onclick=()=>{const c=ov.querySelector("#mcconf").value;if(!c)return ov.querySelector("#mcerr").textContent="Informe quem conferiu.";if(c===MAR.por)return ov.querySelector("#mcerr").textContent="Quem confere precisa ser outra pessoa.";ov.remove();grava({conf:c})};
+    ov.querySelector("#mcok").onclick=()=>{const c=ov.querySelector("#mcconf").value;if(!c)return ov.querySelector("#mcerr").textContent="Informe quem conferiu.";if(por&&c===por)return ov.querySelector("#mcerr").textContent="Quem confere precisa ser outra pessoa.";ov.remove();grava({conf:c})};
     return;
   }
   if(acao!=="dado"){
@@ -7530,7 +7535,7 @@ function bindMar(){
   document.querySelectorAll("[data-mard]").forEach(b=>b.onclick=()=>{const n=+b.dataset.mard;MAR.data=n===0?hojeIso():addDaysIso(MAR.data,n);re()});
   const d=$("mardata");if(d)d.onchange=()=>{if(d.value){MAR.data=d.value;re()}};
   const r=$("marres");if(r)r.onchange=()=>{MAR.res=r.value;re()};
-  const p=$("marpor");if(p)p.onchange=()=>{MAR.por=p.value};
+  const p=$("marpor");if(p)p.onchange=()=>{MAR.fpor=p.value;re()};
   document.querySelectorAll("[data-mar]").forEach(b=>b.onclick=()=>{const[id,ac]=b.dataset.mar.split("|");marRegistra(id,ac)});
   document.querySelectorAll("[data-marent]").forEach(b=>b.onclick=()=>medEntradaAbrir(b.dataset.marent,re));
   document.querySelectorAll("[data-marest]").forEach(b=>b.onclick=()=>{const[rid,mid]=b.dataset.marest.split("|");medEstoqueAbrir(rid,mid,re)});
@@ -7562,7 +7567,7 @@ const ocoCrud={id:"ocor2",col:"ocor2",mod:"cuid",novoLabel:"Registrar ocorrênci
   padrao:()=>({data:hojeIso(),hora:agoraHM(),grav:"leve",status:"aberta",evo:true}),
   depois:(o,antigo)=>{
     if(!o.evo||antigo)return;
-    evoMutate(l=>[...l,{id:uid8(),res:o.res,data:o.data,hora:o.hora||"",cat:"Enfermagem",prof:"",texto:`Ocorrência — ${o.tipo} (${o.grav}). ${o.desc}${o.conduta?" Condutas: "+o.conduta:""}${o.famNot?" Família avisada.":""}`,interc:true,em:new Date().toISOString()}]);
+    evoMutate(l=>[...l,{id:uid8(),res:o.res,data:o.data,hora:o.hora||"",cat:"Enfermagem",prof:f4Quem(),texto:`Ocorrência — ${o.tipo} (${o.grav}). ${o.desc}${o.conduta?" Condutas: "+o.conduta:""}${o.famNot?" Família avisada.":""}`,interc:true,em:new Date().toISOString()}]);
   },
   resumo:(L)=>{const ab=L.filter(x=>x.status!=="encerrada").length,m=hojeIso().slice(0,7),mes=L.filter(x=>(String(x.data||"")).startsWith(m)).length;
     return `<div class="stats"><div class="stat ${ab?"warn":""}"><b>${ab}</b><span>em aberto</span></div><div class="stat"><b>${mes}</b><span>neste mês</span></div><div class="stat"><b>${L.filter(x=>(String(x.data||"")).startsWith(m)&&x.tipo==="Queda").length}</b><span>quedas no mês</span></div></div>`},
@@ -7679,7 +7684,7 @@ const ativCrud={id:"ativ",col:"ativ",mod:"cuid",novoLabel:"Registrar atividade",
   campos:[{k:"data",l:"Data",t:"date",req:true},{k:"hora",l:"Hora",t:"time"},{k:"tipo",l:"Tipo",t:"sel",opts:ATIV_TIPOS,req:true},{k:"titulo",l:"Título",req:true},{k:"prof",l:"Profissional ou condutor"},{k:"local",l:"Local"},
     {k:"part",l:"Participantes (marque quem esteve presente)",t:"resmulti",full:true},{k:"obs",l:"Observações",t:"ta",full:true},{k:"evo",l:"Registrar na evolução de cada participante",t:"check"}],
   padrao:()=>({data:hojeIso()}),
-  depois:(o,antigo)=>{if(!o.evo||antigo)return;evoMutate(l=>[...l,...(o.part||[]).map(rid=>({id:uid8(),res:rid,data:o.data,hora:o.hora||"",cat:o.tipo==="Fisioterapia"?"Fisioterapia":o.tipo==="Psicologia"?"Psicologia":o.tipo==="Terapia ocupacional"?"Terapia ocupacional":o.tipo==="Fonoaudiologia"?"Fonoaudiologia":"Outra",prof:o.prof||"",texto:`Participou de “${o.titulo}” (${o.tipo}).${o.obs?" "+o.obs:""}`,interc:false,em:new Date().toISOString()}))])},
+  depois:(o,antigo)=>{if(!o.evo||antigo)return;evoMutate(l=>[...l,...(o.part||[]).map(rid=>({id:uid8(),res:rid,data:o.data,hora:o.hora||"",cat:o.tipo==="Fisioterapia"?"Fisioterapia":o.tipo==="Psicologia"?"Psicologia":o.tipo==="Terapia ocupacional"?"Terapia ocupacional":o.tipo==="Fonoaudiologia"?"Fonoaudiologia":"Outra",prof:f4Quem(),texto:`Participou de “${o.titulo}” (${o.tipo}).${o.obs?" "+o.obs:""}`,interc:false,em:new Date().toISOString()}))])},
   cols:[{h:"Data",v:r=>brDate(r.data)+(r.hora?" "+r.hora:"")},{h:"Tipo",k:"tipo"},{h:"Atividade",k:"titulo"},{h:"Quem conduziu",k:"prof"},{h:"Participantes",v:r=>(r.part||[]).length}],
   filtros:{l:"Tipo",opts:ATIV_TIPOS,fn:(r,f)=>r.tipo===f},ordem:(a,b)=>(b.data+(b.hora||"")).localeCompare(a.data+(a.hora||"")),vazio:"Nenhuma atividade registrada.",busca:r=>r.titulo+" "+(r.prof||"")};
 function ativHtml(){
@@ -7732,7 +7737,7 @@ const agresCrud={id:"agres",col:"agres",mod:"cuid",novoLabel:"Agendar consulta, 
     {k:"data",l:"Data",t:"date",req:true},{k:"hora",l:"Hora",t:"time"},{k:"acomp",l:"Quem acompanha",t:"integ"},{k:"transp",l:"Transporte",ph:"Ex.: carro da casa, ambulância"},{k:"prep",l:"Preparo (jejum, documentos, pedido médico)",full:true},
     {k:"status",l:"Situação",t:"sel",opts:["agendado","realizado","cancelado","remarcado"],req:true,def:"agendado"},{k:"obs",l:"Resultado ou observações",t:"ta",full:true}],
   padrao:()=>({data:hojeIso(),status:"agendado"}),
-  depois:(o)=>{if(o.status==="realizado"&&o.obs&&!o.evoOk){evoMutate(l=>[...l,{id:uid8(),res:o.res,data:o.data,hora:o.hora||"",cat:"Outra",prof:"",texto:`${o.tipo}${o.esp?" ("+o.esp+")":""} realizado(a). ${o.obs}`,interc:false,em:new Date().toISOString()}])}},
+  depois:(o)=>{if(o.status==="realizado"&&o.obs&&!o.evoOk){evoMutate(l=>[...l,{id:uid8(),res:o.res,data:o.data,hora:o.hora||"",cat:"Outra",prof:f4Quem(),texto:`${o.tipo}${o.esp?" ("+o.esp+")":""} realizado(a). ${o.obs}`,interc:false,em:new Date().toISOString()}])}},
   cols:[{h:"Data",v:r=>brDate(r.data)+(r.hora?" "+r.hora:"")},{h:"Residente",v:r=>xNomeRes(r.res)},{h:"O quê",v:r=>r.tipo+(r.esp?" — "+r.esp:"")},{h:"Acompanha",v:r=>r.acomp?xNomeInteg(r.acomp):""},{h:"Situação",html:r=>xPill(r.status==="realizado"?0:r.status==="cancelado"?2:1,r.status)}],
   filtros:{l:"Situação",opts:["agendado","realizado","cancelado","remarcado"],fn:(r,f)=>r.status===f},ordem:(a,b)=>b.data.localeCompare(a.data),vazio:"Nenhum compromisso de saúde registrado.",busca:r=>xNomeRes(r.res)+" "+(r.esp||"")};
 
@@ -7794,7 +7799,7 @@ XEVENTOS.push(pre=>xs("agres").filter(a=>a.status==="agendado"&&(String(a.data||
 REPORTS.push(
  {id:"cu_mar",g:"Residentes",t:"Folha de medicação do dia",d:"Horários, doses e quem administrou, para o dia escolhido na aba Medicação.",pii:true,b:()=>({titulo:"Medicação — "+brDate(MAR.data),sub:relSub({},false),sensivel:true,
    cols:[{h:"Hora",w:8},{h:"Residente",w:24},{h:"Quarto",w:8},{h:"Medicamento",w:28},{h:"Dose / via",w:20},{h:"Situação",w:16},{h:"Responsável",w:22}],
-   rows:marSlots(MAR.data).map(s=>{const g=S.medreg[s.id];return[s.h||"—",resNome(s.r),s.r.quarto||"",s.m.nome+(s.m.controlado?" (controlado)":""),[s.m.dose,s.m.via].filter(Boolean).join(" · "),g?MAR_ST[g.status][0]:"A administrar",g?xNomeInteg(g.por)+(g.conf?" / "+xNomeInteg(g.conf):""):""]})})},
+   rows:marSlots(MAR.data).map(s=>{const g=S.medreg[s.id];return[s.h||"—",resNome(s.r),s.r.quarto||"",s.m.nome+(s.m.controlado?" (controlado)":""),[s.m.dose,s.m.via].filter(Boolean).join(" · "),g?MAR_ST[g.status][0]:"A administrar",g?marQuem(g)+(g.conf?" / "+xNomeInteg(g.conf):""):""]})})},
  {id:"cu_ocor",g:"Residentes",t:"Ocorrências dos residentes",d:"Quedas, intercorrências e demais eventos, com gravidade e situação.",pii:true,b:()=>({titulo:"Ocorrências dos residentes",sub:relSub({},false),sensivel:true,
    cols:[{h:"Data",t:"date",w:12},{h:"Residente",w:24},{h:"Tipo",w:26},{h:"Gravidade",w:12},{h:"Situação",w:16},{h:"Família avisada",w:12,c:true},{h:"Descrição",w:50}],
    rows:xs("ocor2").sort((a,b)=>b.data.localeCompare(a.data)).map(o=>[o.data,xNomeRes(o.res),o.tipo,o.grav,o.status,o.famNot?"Sim":"Não",o.desc])})},
@@ -9099,7 +9104,7 @@ async function finReciboPdf(id){
   try{
     const{jsPDF}=window.jspdf,doc=new jsPDF({unit:"pt",format:"a4"}),W=doc.internal.pageSize.getWidth(),emp=empresa(),val=finNum(e);
     const txt=(t,x,y,o)=>doc.text(String(t),x,y,o||{});
-    doc.setFillColor(30,92,42);doc.rect(0,0,W,70,"F");doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(20);txt("RECIBO",40,44);
+    doc.setFillColor(30,92,42);doc.rect(0,0,W,70,"F");let rx=40;try{const lg=await logosMarca();doc.addImage(lg.branco,"PNG",40,10,36,50,"logoRecibo","FAST");rx=86}catch(err){console.warn("logotipo fora do recibo",err)}doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(20);txt("RECIBO",rx,44);
     doc.setFontSize(10);doc.setFont("helvetica","normal");txt(`Nº ${e.pago.replace(/-/g,"")}-${e.id.slice(0,4).toUpperCase()}`,W-40,44,{align:"right"});
     doc.setTextColor(60,60,60);doc.setFontSize(12);
     doc.setFont("helvetica","bold");doc.setFontSize(22);txt(fmtBRL(val),W/2,130,{align:"center"});
@@ -14662,8 +14667,8 @@ new MutationObserver(ms=>{ms.forEach(m=>m.addedNodes.forEach(n=>{
   },30)}))}).observe(document.body,{childList:true});
 /* --- impressão com cabeçalho e logo (400) --- */
 const _xpQ=xmPrint;
-xmPrint=function(titulo,html){const e=empresa(),m=xqaC().marca||{},lg=m.logo||(document.querySelector("aside .logo")&&document.querySelector("aside .logo").dataset.orig)||"";
-  const cab=`<div class="xqcab" style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #1E5C2A;padding-bottom:8px;margin-bottom:12px">${lg?`<img src="${lg}" style="height:48px;${m.logo?"":"filter:none;background:#1E5C2A;padding:4px;border-radius:6px"}">`:""}<div><b style="font-size:16px">${f6Esc(m.nome||e.razao||"Casa Hiro")}</b><div style="font-size:12px">${f6Esc([e.cnpj?"CNPJ "+e.cnpj:"",e.endereco,e.telefone].filter(Boolean).join(" · "))}</div></div></div>`;
+xmPrint=function(titulo,html){const e=empresa(),m=xqaC().marca||{},lg=m.logo||"data:image/png;base64,"+LOGO_B64; // sem logo própria na marca: a logo verde da Casa Hiro
+  const cab=`<div class="xqcab" style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #1E5C2A;padding-bottom:8px;margin-bottom:12px">${lg?`<img src="${lg}" alt="Casa Hiro" style="height:52px">`:""}<div><b style="font-size:16px">${f6Esc(m.nome||e.razao||"Casa Hiro")}</b><div style="font-size:12px">${f6Esc([e.cnpj?"CNPJ "+e.cnpj:"",e.endereco,e.telefone].filter(Boolean).join(" · "))}</div></div></div>`;
   return _xpQ.call(this,titulo,cab+html)};
 /* --- seções do painel inicial: aparência, ajuda, quiosque, marca --- */
 xmReg("home","aparencia","Aparência e ajuda","Aparência e acessibilidade",()=>{
@@ -15182,7 +15187,7 @@ function pgEscalaCalendario(){
     else if(aj&&aj.tipo==="folga"){bg="var(--azul-palido)";ring=";box-shadow:inset 0 0 0 2px var(--azul-mar)";tit="folga lançada"+(aj.obs?" — "+aj.obs:"")}
     else if(aj){bg="var(--verde-medio)";ring=";box-shadow:0 0 0 2px var(--madeira)";tit="escala lançada"+(aj.obs?" — "+aj.obs:"")}
     else if(e.on)bg="var(--verde-medio)";
-    return `<td style="padding:2px"><button type="button" data-escd="${ig.id}|${d}" title="${brDate(d)} — ${tit}. Clique para ajustar." style="width:18px;height:18px;border:0;border-radius:4px;padding:0;cursor:pointer;background:${bg}${ring}"></button></td>`;
+    return `<td style="padding:2px;text-align:center"><button type="button" data-escd="${ig.id}|${d}" title="${brDate(d)} — ${tit}. Clique para ajustar." style="width:18px;height:18px;border:0;border-radius:4px;padding:0;cursor:pointer;background:${bg}${ring}"></button></td>`;
   };
   const podeE=podeEd("turnos");
   const linha=ig=>{const l=byId[ig.id];
@@ -15240,7 +15245,7 @@ function pgEscalaCalendario(){
    <div class="sub" style="margin-bottom:8px">Folgas extras em ${MESES_PT[+ym.slice(5,7)-1]} de ${ym.slice(0,4)}: <b>${cont.ok}</b> na meta · <b style="color:var(--urgente)">${cont.abaixo}</b> abaixo · <b style="color:var(--madeira)">${cont.acima}</b> acima · ${cont.sem} sem meta. Mostrando ${people.length} de ${linhas.length} pessoa(s).</div>
    ${!days.length?`<div class="callout sand">Período inválido: a data "De" precisa ser antes da data "Até".</div>`:days.length>46?`<div class="callout sand">Escolha um período de até 45 dias para ver a grade.</div>`:
    !people.length?`<div class="empty">${linhas.length?"Nenhuma pessoa com esses filtros.":"Nenhum integrante com turno definido"+(ESCUI.cargo?" nesse cargo":" ainda")+". Defina o turno de cada um logo abaixo."}</div>`:
-   `<div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th><th style="padding:4px 6px" title="Como a pessoa se reveza: dias fixos da semana ou 12×36">Escala</th><th class="n" style="padding:4px 6px" title="Folgas em ${MESES_PT[+ym.slice(5,7)-1]}, mês inteiro">Folgas no mês</th><th class="n" style="padding:4px 6px" title="Folgas lançadas em dias em que a pessoa trabalharia pela escala (folgas extras)">Extras lançadas</th>${mesCheio?"":`<th class="n" style="padding:4px 6px" title="Folgas só dentro do período escolhido">No período</th>`}<th style="padding:4px 6px" title="Quantas folgas extras (além da escala) essa pessoa deve ter no mês">Meta de extras</th><th style="padding:4px 6px">Situação</th>${days.map(d=>`<th class="n" style="padding:4px 2px">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>${corpo}</tbody></table></div>
+   `<div class="wrap"><table style="font-size:11px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:1">Integrante</th><th style="padding:4px 6px" title="Como a pessoa se reveza: dias fixos da semana ou 12×36">Escala</th><th class="n" style="padding:4px 6px" title="Folgas em ${MESES_PT[+ym.slice(5,7)-1]}, mês inteiro">Folgas no mês</th><th class="n" style="padding:4px 6px" title="Folgas lançadas em dias em que a pessoa trabalharia pela escala (folgas extras)">Extras lançadas</th>${mesCheio?"":`<th class="n" style="padding:4px 6px" title="Folgas só dentro do período escolhido">No período</th>`}<th style="padding:4px 6px" title="Quantas folgas extras (além da escala) essa pessoa deve ter no mês">Meta de extras</th><th style="padding:4px 6px">Situação</th>${days.map(d=>`<th style="padding:4px 2px;text-align:center">${d.slice(8)}</th>`).join("")}</tr></thead><tbody>${corpo}</tbody></table></div>
    <div class="legend" style="margin-top:10px"><span><i style="background:var(--verde-medio)"></i>Trabalha</span><span><i style="background:var(--areia-esc)"></i>Folga</span>
     <span><i style="background:var(--azul-palido);box-shadow:inset 0 0 0 2px var(--azul-mar)"></i>Folga lançada</span>
     <span><i style="background:var(--verde-medio);box-shadow:0 0 0 2px var(--madeira)"></i>Escala lançada</span>
@@ -19297,6 +19302,120 @@ function paisiAbrir(rid){
   };
   return ov;
 }
+/* ================= RELATÓRIO DE EMERGÊNCIA (Informações para o pronto atendimento) =================
+   Uma página A4 para acompanhar o residente ao hospital, montada só com o que já está no sistema:
+   ficha cadastral (config/residentes), perfil e contatos (x_m_res), médico e plano (x_m_pres.medresp),
+   sinais vitais e glicemia (x_m_pres), evoluções (evo_AAAA) e medicamentos em uso.
+   emgDados(r) junta os textos; emgPdf(r) desenha. Fonte Helvetica do jsPDF: só caracteres do Windows-1252. */
+const EMG_SN=q=>!q||!q.r?"-":q.r==="s"?"Sim":"Não";
+const emgTxt=v=>String(v==null?"":v).replace(/[\u2010-\u2015\u2212]/g,"-").replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/\u2082/g,"2").replace(/[^\x00-\xFF\u20AC\u2022\u2026]/g,"").trim();
+/* só o administrador recebe RG, CPF, SUS, filiação e endereço completos; os outros perfis veem os últimos dígitos */
+const emgMasc=(s,n)=>{s=String(s||"");const t=s.replace(/[^0-9A-Za-z]/g,"").length;let i=0;return s.replace(/[0-9A-Za-z]/g,c=>++i>t-n?c:"*")};
+function emgDados(r,hoje,completo){
+  hoje=hoje||hojeIso();
+  const comp=completo!==undefined?!!completo:!!(typeof ACC!=="undefined"&&ACC.gestor),cs=(v,n)=>comp||!v?v:emgMasc(v,n),rs=v=>comp||!v?v:"Restrito";
+  const an=r.anam||{},aq=an.q||{},XR=xmcfg("res"),perf=(XR.perfil||{})[r.id]||{},XP=xmcfg("pres"),md=(XP.medresp||{})[r.id]||{},rp=r.resp||{};
+  const qd=k=>(aq[k]&&aq[k].d)||"",sn=k=>{const s=EMG_SN(aq[k]),d=qd(k);return s==="Sim"&&d?"Sim - "+d:s};
+  const idade=typeof idadeDe==="function"?idadeDe(r.nasc):"";
+  const contatos=(XR.contatos||[]).filter(c=>c.res===r.id&&c.nome).sort((a,b)=>(+a.prio||9)-(+b.prio||9));
+  const ctTxt=c=>[c.nome,c.parent?"("+c.parent+")":"",c.tel].filter(Boolean).join(" ");
+  const oc0=[...(an.dx||[]),r.doencas,r.diag].filter(Boolean).map(x=>String(x).trim()).filter(Boolean),outrasCom=oc0.filter((x,i)=>!oc0.some((y,j)=>j!==i&&y.toLowerCase().includes(x.toLowerCase())&&(y.length>x.length||j<i))).join(", ");
+  const alergia=(r.alergias||"").trim()||(aq.alergia&&aq.alergia.r==="n"?"Nega alergias":"Não informado");
+  const cargos=typeof cgLista==="function"?cgLista():[],rtC=cargos.find(c=>c.rt&&S.integrantes&&S.integrantes[c.rt]);
+  const medico=[md.medico||an.medico,md.crm?"CRM "+md.crm:"",md.tel||an.medicoTel].filter(Boolean).join(" - ");
+  const vit=(XP.vitais||[]).filter(v=>v.res===r.id).sort((a,b)=>((b.data||"")+(b.hora||"")).localeCompare((a.data||"")+(a.hora||""))).slice(0,3);
+  const gl=(XP.glicemia||[]).filter(v=>v.res===r.id);
+  const hgt=v=>{const g=gl.filter(x=>x.data===v.data).sort((a,b)=>String(b.hora||"").localeCompare(String(a.hora||"")))[0];return g?g.v+" mg/dL":"-"};
+  const evo=(typeof evoAll==="function"?evoAll():[]).filter(e=>e.res===r.id&&e.texto).sort((a,b)=>((b.data||"")+(b.hora||"")).localeCompare((a.data||"")+(a.hora||""))).slice(0,3);
+  const meds=(r.meds||[]).filter(m=>(!m.inicio||m.inicio<=hoje)&&(!m.fim||m.fim>=hoje)).map(m=>{const hs=typeof medHoras==="function"?medHoras(m.horarios):[];
+    return {nome:[m.nome,m.dose].filter(Boolean).join(" - "),via:m.via||"-",horario:hs.length?hs.join(", "):(m.horarios||"S/N"),obs:[m.controlado?"Controlado":"",m.obs].filter(Boolean).join(" - ")}});
+  const riscos=r.riscos||[],RISC=["Queda","Broncoaspiração","Lesão por pressão","Broncoespasmo"];
+  return {
+    nome:r.nome||resNome(r),apelido:r.apelido&&r.apelido!==r.nome?r.apelido:"",quarto:r.quarto||"",
+    ident:[["Nome",r.nome||resNome(r)],["Naturalidade",[r.natCidade,r.natUf,r.natPais].filter(Boolean).join(" - ")],["Data entrada",r.entrada?brDate(r.entrada):""],
+      ["Data nasc.",r.nasc?brDate(r.nasc)+(idade!==""?` (${idade} anos)`:""):""],["RG nº",cs(r.rg||"",2)],["CPF nº",cs(r.cpf||"",2)||(r.cpfNao?"Não tem":"")],["Cartão SUS",cs(perf.cns||"",4)],["ID UBS",r.ubs||""],
+      ["Pai",rs(r.pai||"")],["Mãe",rs(r.mae||"")],["Sit. conjugal",r.civil||""],["Profissão",r.profissao||""],["Sexo",r.sexo&&r.sexo!=="Não informar"?r.sexo:""],["Escolaridade",r.escolaridade||""],
+      ["Endereço",rs([r.endereco,[r.cidade,r.uf].filter(Boolean).join("/")].filter(Boolean).join(", "))],["Tipo sanguíneo",r.tipoSang&&r.tipoSang!=="Não sabe"?r.tipoSang:""],
+      ["Responsável",[rp.nome,rp.parent?"("+rp.parent+")":"",rp.tel].filter(Boolean).join(" ")],["Corresponsável",contatos[0]?ctTxt(contatos[0]):""]],
+    plano:[md.plano||r.planoSaude,md.cart?"Carteirinha "+md.cart:""].filter(Boolean).join(" - "),
+    hospital:r.hospital||md.hosp||"",
+    dieta:[r.dieta,r.liquido?"Líquidos: "+r.liquido:""].filter(Boolean).join(" - "),
+    peso:r.peso?String(r.peso).replace(".",",")+" kg":"",
+    comorb:[["Hipertensão",EMG_SN(aq.has)],["Diabetes",EMG_SN(aq.dm)],["Cardíaco",EMG_SN(aq.cardio)],["DPOC / respiratória",EMG_SN(aq.respira)]],
+    outrasCom,vacina:sn("vacina"),implantes:r.implantes||"Não informado",cirurgias:r.cirurgias||qd("cirurgia")||(aq.cirurgia&&aq.cirurgia.r==="n"?"Não":"Não informado"),alergia,
+    riscos:RISC.map(x=>[x,riscos.includes(x)?"Sim":"Não"]),outrosRiscos:riscos.filter(x=>!RISC.includes(x)).join(", "),
+    rt:rtC?nomeInteg(S.integrantes[rtC.rt])+(rtC.sigla?" ("+rtC.sigla+")":""):"",medico,
+    contatos:contatos.slice(0,3).map(ctTxt),
+    vitais:vit.map(v=>[brDate(v.data)+(v.hora?" "+v.hora:""),v.pas!=null||v.pad!=null?`${v.pas??"?"}x${v.pad??"?"} mmHg`:"-",v.spo2!=null?v.spo2+"%":"-",v.temp!=null?String(v.temp).replace(".",",")+" °C":"-",v.fr!=null?v.fr+" irpm":"-",v.fc!=null?v.fc+" bpm":"-",hgt(v)]),
+    evolucao:evo.map(e=>`${brDate(e.data)}${e.hora?" "+e.hora:""}${e.prof?" - "+e.prof:""}${e.interc?" - INTERCORRÊNCIA":""}: ${String(e.texto).replace(/\s+/g," ").slice(0,300)}`),
+    fralda:sn("fralda"),enteral:an.via&&an.via!=="Oral"?an.via:"Não",consciencia:an.consc||"",grau:r.grau?(typeof GRAU_CURTO!=="undefined"&&GRAU_CURTO[r.grau]?GRAU_CURTO[r.grau]:"Grau "+r.grau):"",
+    meds,instrucoes:md.samu||"",cuidados:r.cuidados||"",censurado:!comp
+  };
+}
+async function emgPdf(r){
+  if(typeof window.jspdf==="undefined"||!window.jspdf.jsPDF||!window.jspdf.jsPDF.API.autoTable)throw new Error("A biblioteca de PDF não carregou. Recarregue a página e tente de novo.");
+  const D=emgDados(r),e=empresa(),{jsPDF}=window.jspdf,doc=new jsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
+  const W=595.28,M=28,CW=W-2*M,T=emgTxt,VERDE=[30,90,50],VERM=[198,40,40];
+  const agora=new Date(),emitido=agora.toLocaleDateString("pt-BR")+" "+agora.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+  const f=(st,sz,cor)=>{doc.setFont("helvetica",st);doc.setFontSize(sz);doc.setTextColor(...(cor||[20,20,20]))};
+  const base={theme:"grid",rowPageBreak:"avoid",styles:{font:"helvetica",fontSize:7.8,cellPadding:2,lineColor:[150,150,150],lineWidth:.5,textColor:[20,20,20],overflow:"linebreak"},headStyles:{fillColor:[235,240,236],textColor:[20,20,20],fontStyle:"bold"},margin:{left:M,right:M,bottom:40}};
+  const tab=(o)=>{doc.autoTable({...base,...o,styles:{...base.styles,...(o.styles||{})},headStyles:{...base.headStyles,...(o.headStyles||{})}});return doc.lastAutoTable.finalY};
+  const titulo=(y,t,cor)=>tab({startY:y,head:[[T(t)]],body:[],headStyles:{fillColor:cor||VERDE,textColor:[255,255,255],halign:"center",fontSize:8.5,cellPadding:1.8}});
+  // cabeçalho: logo e casa à esquerda, título à direita
+  let lx=M;try{const lg=await logosMarca();doc.addImage(lg.verde,"PNG",M,M-4,36,50,"logoEmg","FAST");lx=M+44}catch(err){console.warn("logotipo fora do PDF",err)}
+  f("bold",10.5);doc.text(doc.splitTextToSize(T(e.razao),220),lx,M+10);
+  f("normal",8,[70,70,70]);doc.text(doc.splitTextToSize(T([e.endereco,e.telefone2||e.telefone].filter(Boolean).join(" - ")),220),lx,M+36);
+  f("bold",13,VERDE);doc.text("INFORMAÇÕES - PRONTO ATENDIMENTO",W-M,M+12,{align:"right"});
+  f("normal",8,[70,70,70]);doc.text(T(`Emitido em ${emitido}${D.quarto?" · Quarto "+D.quarto:""}`),W-M,M+26,{align:"right"});
+  if(D.censurado){f("bold",7.5,VERM);doc.text("Dados pessoais ocultados: a versão completa é emitida pela administração.",W-M,M+38,{align:"right"})}
+  doc.setDrawColor(...VERDE);doc.setLineWidth(1.2);doc.line(M,M+58,W-M,M+58);
+  // foto + identificação
+  const y0=M+66,FL=120;let fy=y0;
+  const foto=typeof xrFoto==="function"?xrFoto(r.id):"";
+  if(foto&&/^data:image\/(png|jpe?g)/i.test(foto)){try{doc.addImage(foto,/png/i.test(foto.slice(0,20))?"PNG":"JPEG",M+10,fy,FL-20,FL-20,"emgFoto","FAST");fy+=FL-2}catch(err){console.warn("foto fora do PDF",err)}}
+  else{doc.setDrawColor(190,190,190);doc.rect(M+10,fy,FL-20,FL-20);f("normal",8,[120,120,120]);doc.text("sem foto",M+FL/2,fy+(FL-20)/2,{align:"center"});fy+=FL-2}
+  const lado=[["PLANO DE SAÚDE",D.plano||"Não tem / não informado"],["HOSPITAL DE EMERGÊNCIA",D.hospital||"Não informado"],["DIETA",D.dieta||"Não informada"],["PESO",D.peso||"-"],["GRAU DE DEPENDÊNCIA",D.grau||"-"]];
+  lado.forEach(([a,b])=>{f("bold",8.5);doc.text(T(a),M+FL/2,fy,{align:"center"});f("normal",8.5);const l=doc.splitTextToSize(T(b),FL+10);doc.text(l,M+FL/2,fy+11,{align:"center"});fy+=16+l.length*10});
+  const yId=tab({startY:y0,margin:{...base.margin,left:M+FL+18},body:D.ident.map(([a,b])=>[T(a),T(b)]),columnStyles:{0:{fontStyle:"bold",cellWidth:82}},styles:{fontSize:8,cellPadding:1.8}});
+  let y=Math.max(yId,fy)+8;
+  // comorbidades, histórico e alergias
+  y=titulo(y,"COMORBIDADES");
+  y=tab({startY:y,head:[D.comorb.map(c=>T(c[0]))],body:[D.comorb.map(c=>T(c[1]))],styles:{halign:"center"}});
+  const AL=D.alergia!=="Nega alergias"&&D.alergia!=="Não informado";
+  y=tab({startY:y,body:[["Outras comorbidades",T(D.outrasCom||"-")],["Vacinação em dia",T(D.vacina)],["Implantes",T(D.implantes)],["Cirurgias",T(D.cirurgias)],["Reações alérgicas",T(D.alergia)],["Consciência",T(D.consciencia||"-")]],
+    columnStyles:{0:{fontStyle:"bold",cellWidth:110}},didParseCell:h=>{if(AL&&h.section==="body"&&h.row.index===4){h.cell.styles.textColor=VERM;h.cell.styles.fontStyle="bold"}}});
+  // riscos
+  y=titulo(y+6,"RISCOS",VERM);
+  y=tab({startY:y,head:[D.riscos.map(c=>T(c[0]))],body:[D.riscos.map(c=>T(c[1]))],styles:{halign:"center"},didParseCell:h=>{if(h.section==="body"&&h.cell.raw==="Sim"){h.cell.styles.textColor=VERM;h.cell.styles.fontStyle="bold"}}});
+  if(D.outrosRiscos)y=tab({startY:y,body:[["Outros riscos",T(D.outrosRiscos)]],columnStyles:{0:{fontStyle:"bold",cellWidth:110}}});
+  if(D.cuidados)y=tab({startY:y,body:[["Cuidados com o residente",T(D.cuidados)]],columnStyles:{0:{fontStyle:"bold",cellWidth:110}}});
+  // acompanhamento profissional e contatos
+  y=titulo(y+6,"ACOMPANHAMENTO PROFISSIONAL E CONTATOS");
+  y=tab({startY:y,body:[["Resp. técnico",T(D.rt||"-")],["Médico",T(D.medico||"-")],["Contatos de emergência",T(D.contatos.join("  |  ")||"-")]],columnStyles:{0:{fontStyle:"bold",cellWidth:110}}});
+  if(D.instrucoes)y=tab({startY:y,body:[["Instruções para emergência",T(D.instrucoes)]],columnStyles:{0:{fontStyle:"bold",cellWidth:110}},bodyStyles:{textColor:VERM}});
+  // sinais vitais recentes
+  y=titulo(y+6,"SINAIS VITAIS (ÚLTIMAS AFERIÇÕES)");
+  y=tab({startY:y,head:[["Data","Pressão arterial","SpO2","Temp. (TAx)","Resp.","F. card.","HGT"]],body:D.vitais.length?D.vitais.map(l=>l.map(T)):[["Nenhuma aferição registrada","","","","","",""]],styles:{halign:"center"}});
+  // medicamentos
+  y=titulo(y+6,"MEDICAMENTOS DE USO CONTÍNUO");
+  y=tab({startY:y,head:[["Medicamento","Via","Horário","Observação"]],body:D.meds.length?D.meds.map(m=>[T(m.nome),T(m.via),T(m.horario),T(m.obs||"-")]):[["Nenhum medicamento em uso cadastrado.","","",""]],columnStyles:{0:{cellWidth:170},1:{cellWidth:60},2:{cellWidth:110}}});
+  // evolução
+  y=titulo(y+6,"EVOLUÇÃO (ÚLTIMOS REGISTROS)");
+  y=tab({startY:y,body:D.evolucao.length?D.evolucao.map(t=>[T(t)]):[["Nenhuma evolução registrada."]]});
+  tab({startY:y,body:[["Fraldas",T(D.fralda),"Dieta enteral / sonda",T(D.enteral)]],columnStyles:{0:{fontStyle:"bold",cellWidth:60},2:{fontStyle:"bold",cellWidth:110}}});
+  // rodapé em todas as páginas
+  const n=doc.getNumberOfPages();
+  for(let i=1;i<=n;i++){doc.setPage(i);f("normal",7,[110,110,110]);
+    doc.text(T(`Hiro360 - ${e.razao} - emitido em ${emitido}${typeof f4Quem==="function"&&f4Quem()?" por "+f4Quem():""}. Contém dados pessoais e de saúde (LGPD): entregue só à equipe que atende o residente.`),M,842-22,{maxWidth:CW-60});
+    doc.text(`Página ${i} de ${n}`,W-M,842-22,{align:"right"})}
+  return new Blob([doc.output("arraybuffer")],{type:"application/pdf"});
+}
+async function emgBaixar(rid){
+  const r=resAll().find(x=>x.id===rid);if(!r)return toast("Residente não encontrado.",true);
+  try{const blob=await emgPdf(r);try{audit("visu","Relatório de emergência: "+resNome(r))}catch(e){}
+    await saveFile(`emergencia_${(typeof fpdfSlug==="function"?fpdfSlug(r.nome||resNome(r)):"residente")}_${hojeIso()}.pdf`,blob)}
+  catch(e){console.error(e);toast("Não foi possível gerar o relatório de emergência: "+(e&&e.message?e.message:e),true)}
+}
 /* ================= BARRA DE ADMINISTRAÇÃO NO TOPO (Departamento Pessoal e Central de Cuidados) =================
    Barra fixa no topo com o menu de administração (os arquivos ainda se chamam "rodape"): Usuários, Cargos, Escala de Trabalho, Diário de Usuários,
    Empresa, Certificado Digital e Painel Operacional × RDC 502. Cada item só aparece para quem o perfil permite;
@@ -19319,7 +19438,7 @@ const rodPode=k=>{const i=rodItem(k);return !!(i&&i[3]())};
 const ROD_DP={escala:()=>go("turnos"),diario:()=>{ACS.tab="log";go("acesso")}};
 function rodAbrir(k){
   ROD.aberto=false;rodDesenha();
-  if(!rodPode(k))return toast("Seu perfil não tem acesso a esta parte.",true);
+  if(!ACC.gestor||!rodPode(k))return toast("Seu perfil não tem acesso a esta parte.",true);
   if(ROD_DP[k]){if(rodNaCentral()){location.href="/?ir="+k;return}return ROD_DP[k]()}
   go("rod_"+k);
 }
@@ -19342,7 +19461,8 @@ function rodAbrir(k){
   document.head.appendChild(st);
 })();
 /* botão "Administração" (abre o menu) no estilo da barra de navegação */
-const rodBotao=()=>{const it=ROD_ITENS.filter(x=>x[3]());return it.length?`<button id="rodbtn" class="${(/^rod_/.test(String(ROUTE))&&!(rodNaCentral()&&ROUTE==="rod_rdc"))||ROD.aberto?"on":""}">${ic("key")}<span>Administração ${ROD.aberto?"▴":"▾"}</span></button>`:""};
+/* só quem tem o perfil de administração do sistema vê a aba (o Painel RDC continua no menu "Residentes" da Central) */
+const rodBotao=()=>{const it=ACC.gestor?ROD_ITENS.filter(x=>x[3]()):[];return it.length?`<button id="rodbtn" class="${(/^rod_/.test(String(ROUTE))&&!(rodNaCentral()&&ROUTE==="rod_rdc"))||ROD.aberto?"on":""}">${ic("key")}<span>Administração ${ROD.aberto?"▴":"▾"}</span></button>`:""};
 /* no Departamento Pessoal: barra fixa no topo; na Central: o botão entra na barra de navegação dela (#ccadm) */
 function rodDesenha(){
   let f=$("rodape");const ml=$("rodmenu");if(ml)ml.remove();

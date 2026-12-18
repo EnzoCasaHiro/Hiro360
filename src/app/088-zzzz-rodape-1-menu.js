@@ -20,7 +20,7 @@ const rodPode=k=>{const i=rodItem(k);return !!(i&&i[3]())};
 const ROD_DP={escala:()=>go("turnos"),diario:()=>{ACS.tab="log";go("acesso")}};
 function rodAbrir(k){
   ROD.aberto=false;rodDesenha();
-  if(!rodPode(k))return toast("Seu perfil não tem acesso a esta parte.",true);
+  if(!ACC.gestor||!rodPode(k))return toast("Seu perfil não tem acesso a esta parte.",true);
   if(ROD_DP[k]){if(rodNaCentral()){location.href="/?ir="+k;return}return ROD_DP[k]()}
   go("rod_"+k);
 }
@@ -43,7 +43,8 @@ function rodAbrir(k){
   document.head.appendChild(st);
 })();
 /* botão "Administração" (abre o menu) no estilo da barra de navegação */
-const rodBotao=()=>{const it=ROD_ITENS.filter(x=>x[3]());return it.length?`<button id="rodbtn" class="${(/^rod_/.test(String(ROUTE))&&!(rodNaCentral()&&ROUTE==="rod_rdc"))||ROD.aberto?"on":""}">${ic("key")}<span>Administração ${ROD.aberto?"▴":"▾"}</span></button>`:""};
+/* só quem tem o perfil de administração do sistema vê a aba (o Painel RDC continua no menu "Residentes" da Central) */
+const rodBotao=()=>{const it=ACC.gestor?ROD_ITENS.filter(x=>x[3]()):[];return it.length?`<button id="rodbtn" class="${(/^rod_/.test(String(ROUTE))&&!(rodNaCentral()&&ROUTE==="rod_rdc"))||ROD.aberto?"on":""}">${ic("key")}<span>Administração ${ROD.aberto?"▴":"▾"}</span></button>`:""};
 /* no Departamento Pessoal: barra fixa no topo; na Central: o botão entra na barra de navegação dela (#ccadm) */
 function rodDesenha(){
   let f=$("rodape");const ml=$("rodmenu");if(ml)ml.remove();

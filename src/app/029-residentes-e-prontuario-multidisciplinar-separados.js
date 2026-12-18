@@ -182,11 +182,11 @@ function bindPres(){
   const ps=$("ppsv");if(ps)ps.onclick=()=>{resSave(resAll().map(x=>x.id===r.id?{...x,plano:{objetivos:$("ppo").value.trim(),intervencoes:$("ppi").value.trim(),revisao:$("ppr").value||"",atualizadoEm:hojeIso()}}:x));toast("Plano terapêutico salvo.");re()};
 }
 function openEvolucao(resId,retifica){
-  const ints=integList(),now=new Date();
+  const now=new Date();
   const ov=openModal(`<h3>${retifica?"Retificar registro":"Nova evolução"}</h3>${retifica?`<div class="callout sand" style="margin-bottom:10px">Corrige o registro de ${brDate(retifica.data)} ${esc(retifica.hora||"")} (${esc(retifica.cat)}). O original continua guardado.</div>`:""}
    <div class="row"><div><label>Data</label><input type="date" id="evd" value="${hojeIso()}"></div><div><label>Hora</label><input type="time" id="evh" value="${now.toTimeString().slice(0,5)}"></div>
    <div><label>Categoria</label><select id="evc">${EVO_CATS.map(c=>`<option ${(retifica?retifica.cat:"Enfermagem")===c?"selected":""}>${c}</option>`).join("")}</select></div></div>
-   <label>Profissional</label><input id="evp" list="evpl" placeholder="Quem está registrando"><datalist id="evpl">${ints.map(i=>`<option value="${esc(nomeInteg(i))}${i.cargo?" — "+esc(i.cargo):""}">`).join("")}</datalist>
+   <label>Profissional</label><input id="evp" value="${esc(f4Quem())}" readonly tabindex="-1" style="background:var(--verde-palido);cursor:default" title="Sempre quem está logado no sistema">
    ${retifica?"":`<label>Modelo de registro (opcional)</label><select id="evmod"><option value="">—</option>${EVO_MODELOS.map(([n],i)=>`<option value="${i}">${n}</option>`).join("")}</select>`}
    <label>Registro</label><textarea id="evt" style="min-height:110px" placeholder="Descreva o que foi observado e feito, sem julgar a pessoa."></textarea>
    <label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="evi"><span>Intercorrência (queda, febre, recusa alimentar, mudança de comportamento...)</span></label>
@@ -195,7 +195,7 @@ function openEvolucao(resId,retifica){
   const mm=g("#evmod");if(mm)mm.onchange=()=>{if(mm.value!==""){const t=g("#evt");t.value=(t.value?t.value+"\n":"")+EVO_MODELOS[+mm.value][1];t.focus()}};
   g("#evsv").onclick=()=>{
     const texto=g("#evt").value.trim(),data=g("#evd").value;if(!texto)return g("#everr").textContent="Escreva o registro.";if(!data)return g("#everr").textContent="Informe a data.";
-    const novo={id:uid8(),res:resId,data,hora:g("#evh").value,cat:g("#evc").value,prof:g("#evp").value.trim(),texto:retifica?`Retificação do registro de ${brDate(retifica.data)} ${retifica.hora||""}: ${texto}`:texto,interc:g("#evi").checked,em:new Date().toISOString(),...(retifica?{retifica:retifica.id}:{})};
+    const novo={id:uid8(),res:resId,data,hora:g("#evh").value,cat:g("#evc").value,prof:f4Quem(),texto:retifica?`Retificação do registro de ${brDate(retifica.data)} ${retifica.hora||""}: ${texto}`:texto,interc:g("#evi").checked,em:new Date().toISOString(),...(retifica?{retifica:retifica.id}:{})};
     evoMutate(l=>[...l,novo]);ov.remove();toast("Registro salvo.");go("pres",true);
   };
 }
