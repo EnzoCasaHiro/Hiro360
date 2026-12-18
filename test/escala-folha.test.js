@@ -262,3 +262,18 @@ test('antes de 16/12/2026: fora da 12x36 o máximo é 44h; a 12x36 não entra ne
   assert.strictEqual(c.f.escalaAcimaLimite(p13, '2026-11-30'), null, '12x36 fica fora do limite de 44h');
   assert.ok(c.f.escalaAcimaLimite(p13, '2026-12-20'), 'a partir de 16/12 o limite de 42h vale para todos');
 });
+
+test('6x1 (6 dias de trabalho na semana) é recusada a partir de 16/12/2026, mesmo abaixo de 42h; antes não', () => {
+  const c = { turnosList: () => [{ no: 1, texto: '08:00-14:00', dias: {} }, { no: 2, texto: '07:00-19:00', dias: {} }] };
+  vm.createContext(c);
+  vm.runInContext([ler('002-motor-de-ponto-mantido.js'), trecho('009-turnos-integrantes.js', 'const WD_FULL', 'const integList'),
+    linha('020-rotina-tarefas-documentos-com-validade.js', /const eh1236=.*\n/),
+    trecho('004-ajustes-de-escala-por-dia.js', 'const periodsFor', 'function dedupe('),
+    trecho('004-ajustes-de-escala-por-dia.js', '// minutos por semana de uma escala', 'function escalaNome('), 'this.f={escalaAcimaLimite};'].join('\n'), c);
+  const seis = { turno: 1, escalaModo: 'semana', dias: [0, 1, 2, 3, 4, 5] }; // 6h x 6 = 36h
+  assert.match(c.f.escalaAcimaLimite(seis, '2026-12-20'), /2 folgas/);
+  assert.strictEqual(c.f.escalaAcimaLimite(seis, '2026-12-10'), null);
+  assert.match(c.f.escalaAcimaLimite({ turno: 1, escalaModo: 'ciclo', cicloTrab: 6, cicloFolga: 1 }, '2026-12-20'), /2 folgas/);
+  assert.strictEqual(c.f.escalaAcimaLimite({ turno: 2, escalaModo: 'ciclo', cicloTrab: 1, cicloFolga: 1 }, '2026-12-20'), null, '12x36 continua');
+  assert.strictEqual(c.f.escalaAcimaLimite({ turno: 1, escalaModo: 'semana', dias: [0, 1, 2, 3, 4] }, '2026-12-20'), null);
+});

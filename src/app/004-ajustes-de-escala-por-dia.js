@@ -91,6 +91,9 @@ function escalaMediaSemana(g,tl){
 // Até 15/12/2026 a 12x36 fica fora do limite de 44h; a partir de 16/12/2026 o limite de 42h vale para todas as escalas.
 function escalaAcimaLimite(g,iso,tl){
   if(g&&String(iso||"")<ESC_42H&&eh1236(g))return null;
+  // a partir de 16/12/2026 a 6x1 acabou: no máximo 5 dias de trabalho por semana (em média, nos ciclos)
+  if(g&&g.turno&&String(iso||"")>=ESC_42H){const md=!g.escalaModo||g.escalaModo==="semana"?(g.dias||[0,1,2,3,4]).length:g.escalaModo==="ciclo"?7*(+g.cicloTrab||1)/((+g.cicloTrab||1)+(+(g.cicloFolga??1)||0)):3.5;
+    if(md>5+1e-9)return`A escala tem ${String(Math.round(md*10)/10).replace(".",",")} dias de trabalho por semana. Desde 16/12/2026 a 6x1 não é mais permitida: são no mínimo 2 folgas por semana.`}
   const m=escalaMediaSemana(g,tl),l=escalaLimiteMin(iso),h=x=>String(Math.round(x/6)/10).replace(".",",")+"h";
   return m>l?`A escala soma ${h(m)} por semana${g.escalaModo&&g.escalaModo!=="semana"?" (em média)":""} e o máximo é ${h(l)}${l<44*60?" desde 16/12/2026":""}. Tire um dia de trabalho ou use um turno mais curto.`:null;
 }

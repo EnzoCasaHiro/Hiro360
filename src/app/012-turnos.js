@@ -8,7 +8,7 @@ function pgTurnos(){
   <div class="card"><h2>Turnos da casa</h2>
    <p class="sub" style="margin:0 0 10px">Escreva os períodos como 08:00-12:00, 13:30-17:30. Se algum dia da semana tiver horário diferente — sexta mais curta, sábado só de manhã — abra "Personalizar por dia" e ajuste só aquele dia; o resto segue o padrão.</p>
    <div id="tl">${shifts.map((t,i)=>turnoRow(t,i)).join("")}</div>
-   <div class="row" style="margin-top:6px"><button class="b" id="mtnovo" style="flex:none">${ic("plus")} Montar turno (5x2, 6x1, 12x36)</button><button class="b sec" id="tadd" style="flex:none">${ic("plus")} Novo turno à mão</button><button class="b" id="tsave" style="flex:none">Salvar turnos</button></div></div>
+   <div class="row" style="margin-top:6px"><button class="b" id="mtnovo" style="flex:none">${ic("plus")} Montar turno (5x2, 4x3, 12x36…)</button><button class="b sec" id="tadd" style="flex:none">${ic("plus")} Novo turno à mão</button><button class="b" id="tsave" style="flex:none">Salvar turnos</button></div></div>
   ${pgFeriados()}
   ${pgEscalaCalendario()}
   ${pgAlertasEscala()}
@@ -19,8 +19,8 @@ function pgTurnos(){
    ${integList().filter(i=>!semPonto(i)&&ativoEm(i)).map(i=>`<tr data-id="${i.id}"><td><b>${esc(nomeInteg(i))}</b><div class="sub">${esc(i.depto||"Outro")}${i.uid!=null?" · ID "+i.uid:""}</div></td>
     <td><select data-e="turno"><option value="">Folga / sem escala</option>${turnosList().map(t=>`<option value="${t.no}" ${String(i.turno)===String(t.no)?"selected":""}>${t.no} · ${esc(t.nome||t.texto)}</option>`).join("")}</select></td>
     <td><div class="escalabox">
-     <select data-e="modo" style="max-width:220px;margin-bottom:8px"><option value="semana" ${(i.escalaModo||"semana")==="semana"?"selected":""}>Dias fixos da semana</option><option value="ciclo" ${i.escalaModo==="ciclo"?"selected":""}>Ciclo (ex.: 12x36, 6x1…)</option><option value="par" ${i.escalaModo==="par"?"selected":""}>Dias pares do mês</option><option value="impar" ${i.escalaModo==="impar"?"selected":""}>Dias ímpares do mês</option></select>
-     <button type="button" class="b sec sm" data-mtig="${esc(i.id)}" style="margin-bottom:8px">Montar escala (entrada, intervalo e folgas)</button>${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${(()=>{const a=escalaAcimaLimite(i,hojeIso());return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px;color:var(--bad,#B3261E)"><b>Acima do limite semanal:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
+     <select data-e="modo" style="max-width:220px;margin-bottom:8px"><option value="semana" ${(i.escalaModo||"semana")==="semana"?"selected":""}>Dias fixos da semana</option><option value="ciclo" ${i.escalaModo==="ciclo"?"selected":""}>Ciclo (ex.: 12x36, 24x72…)</option><option value="par" ${i.escalaModo==="par"?"selected":""}>Dias pares do mês</option><option value="impar" ${i.escalaModo==="impar"?"selected":""}>Dias ímpares do mês</option></select>
+     <button type="button" class="b sec sm" data-mtig="${esc(i.id)}" style="margin-bottom:8px">Montar escala (entrada, intervalo e folgas)</button>${modoFields(i)}${(()=>{const a=aviso1236Turno(i);return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px"><b>Turno curto para 12x36:</b> ${esc(a)}</div>`:""})()}${(()=>{const a=escalaAcimaLimite(i,hojeIso());return a?`<div class="callout sand" style="margin-top:8px;font-size:12.5px;color:var(--bad,#B3261E)"><b>Escala fora da regra:</b> ${esc(a)}</div>`:""})()}${escHistResumo(i)}</div></td></tr>`).join("")}
    </tbody></table></div>`:`<div class="empty">Nenhum integrante cadastrado. Carregue o arquivo do relógio na aba Ponto ou cadastre no Prontuário.</div>`}</div>`;
 }
 function turnoRow(t,i){
@@ -93,7 +93,7 @@ function pgEscalaCalendario(){
 }
 function escHistResumo(i){
   const h=(i.escalaHist||[]).slice().sort((a,b)=>a.ate.localeCompare(b.ate));
-  return `<div class="sub" style="margin:8px 0 0">${h.length?"Antes: "+h.map(x=>`<b>${esc(escalaNome(x))}</b> até ${brDate(x.ate)}${escalaAcimaLimite(x,x.ate)?` <b style="color:var(--bad,#B3261E)" title="${esc(escalaAcimaLimite(x,x.ate))}">(acima de ${x.ate<ESC_42H?44:42}h)</b>`:""}`).join(" · ")+". Acima, a escala atual. ":""}<button type="button" class="lnk" data-eschist="${i.id}">${h.length?"Ver ou mudar escalas anteriores":"Mudou de escala? Lançar a escala que valia antes"}</button></div>`;
+  return `<div class="sub" style="margin:8px 0 0">${h.length?"Antes: "+h.map(x=>`<b>${esc(escalaNome(x))}</b> até ${brDate(x.ate)}${escalaAcimaLimite(x,x.ate)?` <b style="color:var(--bad,#B3261E)" title="${esc(escalaAcimaLimite(x,x.ate))}">(${x.ate<ESC_42H?"acima de 44h":"fora da regra"})</b>`:""}`).join(" · ")+". Acima, a escala atual. ":""}<button type="button" class="lnk" data-eschist="${i.id}">${h.length?"Ver ou mudar escalas anteriores":"Mudou de escala? Lançar a escala que valia antes"}</button></div>`;
 }
 // escala com data: a configuração de cima vale a partir do dia seguinte ao "até" de cada escala anterior
 function openEscalaHist(igId){
@@ -196,7 +196,7 @@ function modoFields(i){
   if(modo==="ciclo"){
     const dm=WD[pyWeekday(i.cicloInicio||isoDate(new Date()))];
     return `<div class="cicline">Trabalha <input type="number" min="1" data-e="cicloTrab" value="${i.cicloTrab||1}" title="Dias trabalhados seguidos"> dia(s), depois folga <input type="number" min="0" data-e="cicloFolga" value="${i.cicloFolga??1}" title="Dias de folga seguidos"> dia(s).</div>
-     <div class="cicline" style="margin-top:6px">Uma data em que trabalhou: <input type="date" data-e="cicloInicio" value="${i.cicloInicio||""}"> <button type="button" class="b sec sm" data-preset1212="${i.id}">12×36</button> <button type="button" class="b sec sm" data-preset61="${i.id}">6×1</button></div>
+     <div class="cicline" style="margin-top:6px">Uma data em que trabalhou: <input type="date" data-e="cicloInicio" value="${i.cicloInicio||""}"> <button type="button" class="b sec sm" data-preset1212="${i.id}">12×36</button></div>
      <div class="sub" style="margin-top:6px">${i.cicloInicio?`Ex.: ${brDate(i.cicloInicio)} (${dm}) foi dia trabalhado.`:"Escolha qualquer data marcada como dia trabalhado para calibrar o ciclo."}${eh1236(i)?" Na 12x36 o ponto segue os plantões batidos no relógio (dia sim, dia não); esta data só vale quando não há batidas.":""}</div>`;
   }
   if(modo==="par"||modo==="impar")return `<div class="sub">Trabalha automaticamente nos dias <b>${modo==="par"?"pares (2, 4, 6…)":"ímpares (1, 3, 5…)"}</b> do mês.</div>`;
