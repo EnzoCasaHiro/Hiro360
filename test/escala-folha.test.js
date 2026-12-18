@@ -198,7 +198,7 @@ const aline = { id: 'x', admissao: '2026-11-26', turno: 2, escalaModo: 'par', es
 test('folha impressa lista as três escalas do período, cada uma com datas e horário', () => {
   const l = JSON.parse(JSON.stringify(ctxDetalhe().escalasDetalhe(aline, '2026-11-26', '2026-12-25')));
   assert.deepStrictEqual(l.map(x => [x.de, x.ate]), [['2026-11-26', '2026-12-06'], ['2026-12-07', '2026-12-15'], ['2026-12-16', '2026-12-25']]);
-  assert.match(l[0].texto, /^26\/11 a 06\/12: .*\(Seg, Ter, Qua, Qui, Sex, Sáb\) · Seg, Ter, Qua, Qui, Sex 08:00 às 12:00 e 13:00 às 17:20; Sáb 08:00 às 12:00$/);
+  assert.match(l[0].texto, /^26\/11 a 06\/12: [^·(]+ · Seg a Sex 08:00 às 12:00 e 13:00 às 17:20; Sáb 08:00 às 12:00$/, 'dias seguidos viram "Seg a Sex" e sai a lista repetida entre parênteses');
   assert.match(l[1].texto, /^07\/12 a 15\/12: .*\(Seg, Ter, Qua, Qui, Sex\) · 08:00 às 12:00 e 13:00 às 16:48$/);
   assert.strictEqual(l[2].texto, '16/12 a 25/12: 12x36 · 07:00 às 19:00');
 });

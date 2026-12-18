@@ -201,11 +201,16 @@ function escalaHorario(g){
   if(!g||!g.turno)return"";const t=turnosList().find(x=>String(x.no)===String(g.turno));if(!t)return"";
   const ws=g.escalaModo&&g.escalaModo!=="semana"?[0,1,2,3,4,5,6]:(g.dias||[0,1,2,3,4]).slice().sort(),gr=[];
   ws.forEach(w=>{const h=String((t.dias&&t.dias[w])||t.texto||"").split(",").map(p=>p.trim().replace(/\s*-\s*/," às ")).join(" e "),u=gr.find(x=>x.h===h);if(u)u.ws.push(w);else gr.push({h,ws:[w]})});
-  return gr.length===1?gr[0].h:gr.map(x=>x.ws.map(w=>WD_FULL[w].slice(0,3)).join(", ")+" "+x.h).join("; ");
+  return gr.length===1?gr[0].h:gr.map(x=>diasRot(x.ws)+" "+x.h).join("; ");
+}
+// dias da semana em texto curto: 3 ou mais seguidos viram "Seg a Qui"
+function diasRot(ws){
+  const n=w=>WD_FULL[w].slice(0,3),runs=[];ws.slice().sort((a,b)=>a-b).forEach(w=>{const u=runs[runs.length-1];if(u&&w===u[u.length-1]+1)u.push(w);else runs.push([w])});
+  return runs.map(u=>u.length>=3?n(u[0])+" a "+n(u[u.length-1]):u.map(n).join(", ")).join(", ");
 }
 // cada escala do período em uma linha, com datas e horário, para a folha de ponto que o integrante assina
 function escalasDetalhe(ig,de,ate){
-  const nh=g=>{const n=escalaNome(g),h=escalaHorario(g);return n+(h?" · "+h:"")};
+  const nh=g=>{const h=escalaHorario(g),n=h.includes(";")?escalaNome(g).replace(/ \(.*\)$/,""):escalaNome(g);return n+(h?" · "+h:"")};
   return escalasPeriodo(ig,de,ate,nh).map(x=>({de:x.de,ate:x.ate,texto:`${brDate(x.de).slice(0,5)} a ${brDate(x.ate).slice(0,5)}: ${x.nome}`}));
 }
 const ROW_RE=/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*?)\s+(\d+)\s+(\d{4})[/-](\d{2})[/-](\d{2})\s+(\d{1,2}):(\d{2}):(\d{2})\s*$/;
@@ -18781,7 +18786,8 @@ function fpdfDesenha(doc,P,lg,emitido){
   f("normal",8,C.slogan);txt("Período "+P.periodo,W-M,45,{align:"right"});
   /* cartão do integrante */
   // cada escala do período em uma linha (datas, escala e horário): o cartão cresce e o resto da página desce
-  const escs=P.escalas.slice(0,6),ex=escs.length?6+escs.length*10:0;
+  // escala comprida quebra em mais de uma linha em vez de ser cortada (até 8 linhas)
+  f("normal",7.6,C.ink);const escs=P.escalas.slice(0,6).flatMap(t=>doc.splitTextToSize(String(t),CW-40)).slice(0,8),ex=escs.length?6+escs.length*9.5:0;
   let y=85;fill(C.branco);draw(C.linha);doc.setLineWidth(.6);doc.roundedRect(M,y,CW,68+ex,6,6,"FD");
   fill(C.med);doc.roundedRect(M,y,5,68+ex,2.5,2.5,"F");
   f("bold",14,C.esc);txt(fpdfCabe(doc,P.nome,CW-40),M+20,y+15);
@@ -18790,7 +18796,7 @@ function fpdfDesenha(doc,P,lg,emitido){
     // texto comprido (a escala): diminui a letra até 6,5 antes de cortar
     const w=i===3?CW-20-dx-12:78;let tam=8.5;f("bold",tam,C.ink);while(tam>6.5&&doc.getTextWidth(String(v))>w){tam-=.5;f("bold",tam,C.ink)}
     f("normal",6,C.mute);txt(k,M+20+dx,y+44);f("bold",tam,C.ink);txt(fpdfCabe(doc,v,w),M+20+dx,y+54)});
-  escs.forEach((t,i)=>{f("normal",7.6,C.ink);txt(fpdfCabe(doc,t,CW-40),M+20,y+70+i*10)});
+  escs.forEach((t,i)=>{f("normal",7.6,C.ink);txt(fpdfCabe(doc,t,CW-40),M+20,y+70+i*9.5)});
   /* 4 cartões de totais */
   y=164+ex;const gap=10,cw=(CW-3*gap)/4;
   [["TRABALHADO",P.trab+" h",P.t.comPonto+" dias com registro",null],["PREVISTO",P.prev+" h",P.t.apurados+" dias na escala",null],
